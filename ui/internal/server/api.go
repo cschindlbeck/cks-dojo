@@ -37,6 +37,7 @@ var DocsLinks = []Link{
 
 // Deps are the parts the server connects. Port is the listener port, used by
 // the Host, Origin and cookie checks. Static holds index.html and the assets.
+// Logf gets server events for the server terminal; nil means no log.
 type Deps struct {
 	Exam    *exam.Exam
 	Session *session.Manager
@@ -44,6 +45,7 @@ type Deps struct {
 	Token   string
 	Port    int
 	Static  fs.FS
+	Logf    func(format string, args ...any)
 }
 
 // keepAliveInterval is the time between comment lines on the event stream.
@@ -263,6 +265,8 @@ func (s *server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	defer cancelTerms()
 	keepAlive := time.NewTicker(keepAliveInterval)
 	defer keepAlive.Stop()
+	s.logf("Browser connected.")
+	defer s.logf("Browser disconnected.")
 
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.WriteHeader(http.StatusOK)
@@ -299,6 +303,12 @@ func (s *server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return
 		}
+	}
+}
+
+func (s *server) logf(format string, args ...any) {
+	if s.d.Logf != nil {
+		s.d.Logf(format, args...)
 	}
 }
 

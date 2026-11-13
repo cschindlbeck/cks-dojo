@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"io/fs"
 	"net"
@@ -88,6 +89,7 @@ func loadExam(t *testing.T) *exam.Exam {
 type envOpts struct {
 	mode   session.Mode
 	static fs.FS
+	logf   func(format string, args ...any)
 }
 
 type testEnv struct {
@@ -147,7 +149,7 @@ func newEnv(t *testing.T, o envOpts) *testEnv {
 	}
 	ts.Config.Handler = New(Deps{
 		Exam: ex, Session: sess, Terms: terms,
-		Token: token, Port: port, Static: o.static,
+		Token: token, Port: port, Static: o.static, Logf: o.logf,
 	})
 	ts.Start()
 	t.Cleanup(ts.Close)
@@ -753,4 +755,64 @@ func TestRoutesNeedCookie(t *testing.T) {
 			t.Errorf("%s: code %d", p, resp.StatusCode)
 		}
 	}
+}
+
+// logRecorder collects log lines from several goroutines.
+type logRecorder struct {
+	mu    sync.Mutex
+	lines []string
+}
+
+func (l *logRecorder) logf(format string, args ...any) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.lines = append(l.lines, fmt.Sprintf(format, args...))
+}
+
+func (l *logRecorder) get() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.lines)
+}
+
+// waitLines waits until the recorded lines equal want.
+func (l *logRecorder) waitLines(t *testing.T, want []string) {
+	t.Helper()
+	deadline := time.Now().Add(waitLimit)
+	for !slices.Equal(l.get(), want) {
+		if time.Now().After(deadline) {
+			t.Fatalf("log lines %q, want %q", l.get(), want)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestEventsLogBrowserConnects(t *testing.T) {
+	rec := &logRecorder{}
+	e := newEnv(t, envOpts{logf: rec.logf})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, "GET", e.base+"/api/events", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := e.client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != 200 {
+		t.Fatalf("events: code %d", resp.StatusCode)
+	}
+	rec.waitLines(t, []string{"Browser connected."})
+
+	cancel()
+	rec.waitLines(t, []string{"Browser connected.", "Browser disconnected."})
+}
+
+func TestNilLogfIsAllowed(t *testing.T) {
+	e := newEnv(t, envOpts{})
+	ev := e.openEvents(t)
+	ev.next(t)
 }
