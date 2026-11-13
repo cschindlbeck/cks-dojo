@@ -1,0 +1,140 @@
+package exam
+
+import (
+	"os"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func TestParseRealExam(t *testing.T) {
+	data, err := os.ReadFile("../../../exams/cks-simulation1/questions.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	qs, err := ParseQuestions(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(qs) != 11 {
+		t.Fatalf("got %d questions, want 11", len(qs))
+	}
+	sum := 0
+	for i, q := range qs {
+		if q.Number != i+1 {
+			t.Errorf("question %d has number %d", i, q.Number)
+		}
+		sum += q.Points
+		if strings.Contains(q.HTML, "<hr") {
+			t.Errorf("question %d HTML contains <hr", q.Number)
+		}
+	}
+	if sum != 92 {
+		t.Errorf("points sum = %d, want 92", sum)
+	}
+	q := qs[0]
+	if q.Title != "Audit Logging" || q.Points != 8 || q.Domain != "Cluster Setup" {
+		t.Errorf("unexpected first question: %q %d %q", q.Title, q.Points, q.Domain)
+	}
+	if got := qs[10].Domain; got != "Monitoring, Logging and Runtime Security" {
+		t.Errorf("last domain = %q", got)
+	}
+	if !strings.Contains(q.HTML, "<table>") {
+		t.Error("HTML lacks <table>")
+	}
+	if !strings.Contains(q.HTML, "<code>./exam/course/1/audit-policy.yaml</code>") {
+		t.Error("HTML lacks file path code span")
+	}
+}
+
+func TestParseHeadingInCodeFence(t *testing.T) {
+	md := "## Question 1 | A | 2 points\n\n```\n## Question 9 | X | 1 points\n```\n\n~~~\n## Question 8 | Y | 1 points\n~~~\n"
+	qs, err := ParseQuestions([]byte(md))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(qs) != 1 || qs[0].Number != 1 {
+		t.Fatalf("got %+v", qs)
+	}
+}
+
+func TestParseMissingTable(t *testing.T) {
+	qs, err := ParseQuestions([]byte("## Question 1 | A | 2 points\n\nJust text.\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(qs) != 1 || qs[0].Domain != "" || qs[0].Meta != nil {
+		t.Fatalf("got %+v", qs)
+	}
+}
+
+func TestParseCRLFAndTrailingSpaces(t *testing.T) {
+	lf := "# T\n\npre\n\n## Question 1 | A | 2 points\n\n| | |\n| --- | --- |\n| **Points** | 2 |\n| **CKS Domain** | Dom |\n\ntext\n\n---\n\n## Question 2 | B | 3 points\n\nbody\n"
+	crlf := strings.ReplaceAll(lf, "\n", "\r\n")
+	crlf = strings.Replace(crlf, "2 points\r\n", "2 points   \r\n", 1)
+	a, err := ParseQuestions([]byte(lf))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := ParseQuestions([]byte(crlf))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(a) != 2 || !reflect.DeepEqual(a, b) {
+		t.Fatalf("LF %+v\nCRLF %+v", a, b)
+	}
+	if a[0].Domain != "Dom" {
+		t.Errorf("domain = %q", a[0].Domain)
+	}
+}
+
+func TestParseRawHTMLNotRendered(t *testing.T) {
+	qs, err := ParseQuestions([]byte("## Question 1 | A | 1 point\n\n<script>alert(1)</script>\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(qs[0].HTML, "<script") {
+		t.Errorf("raw HTML passed through: %s", qs[0].HTML)
+	}
+}
+
+func TestParseSingularPoint(t *testing.T) {
+	qs, err := ParseQuestions([]byte("## Question 1 | A | 1 point\n\nx\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(qs) != 1 || qs[0].Points != 1 {
+		t.Fatalf("got %+v", qs)
+	}
+}
+
+func TestValidate(t *testing.T) {
+	q := func(n, p int) Question { return Question{Number: n, Points: p} }
+	cfg := Config{TotalQuestions: 3, TotalPoints: 6}
+	tests := []struct {
+		name    string
+		cfg     Config
+		qs      []Question
+		wantErr string // empty means no error
+	}{
+		{"ok", cfg, []Question{q(1, 1), q(2, 2), q(3, 3)}, ""},
+		{"gap", cfg, []Question{q(1, 1), q(2, 2), q(4, 3)}, "4"},
+		{"count", Config{TotalQuestions: 4, TotalPoints: 6}, []Question{q(1, 1), q(2, 2), q(3, 3)}, "4"},
+		{"points sum", Config{TotalQuestions: 3, TotalPoints: 10}, []Question{q(1, 1), q(2, 2), q(3, 3)}, "10"},
+		{"table points", cfg, []Question{q(1, 1), {Number: 2, Points: 2, Meta: []MetaRow{{"Points", "5"}}}, q(3, 3)}, "question 2"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := Validate(tt.cfg, tt.qs)
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Fatalf("err = %v, want it to contain %q", err, tt.wantErr)
+			}
+		})
+	}
+}

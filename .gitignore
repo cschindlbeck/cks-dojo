@@ -10,3 +10,5 @@ exam/course/
 
 # Claude Code / headroom local runtime state (PIDs, ports) - not committed.
 .claude/.headroom_wrap_*
+bin/
+exam/.session/

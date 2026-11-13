@@ -1,6 +1,6 @@
 SHELL_FILES := $(shell git ls-files '*.sh')
 
-.PHONY: lint fmt
+.PHONY: lint fmt build test
 
 # Check only. CI runs this target.
 lint:
@@ -10,3 +10,11 @@ lint:
 # Rewrite the shell scripts in place.
 fmt:
 	shfmt -w $(SHELL_FILES)
+
+# Build the exam UI binary.
+build:
+	go build -C ui -o ../bin/cks-dojo-ui .
+
+# Run the Go tests.
+test:
+	cd ui && go test -race ./...
