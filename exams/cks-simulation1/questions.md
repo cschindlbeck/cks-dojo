@@ -15,7 +15,7 @@
 | ------------------- | ------------------------------------------ |
 | **Points**          | 8                                          |
 | **CKS Domain**      | Cluster Setup                              |
-| **CKS Weight**      | 10%                                        |
+| **CKS Weight**      | 15%                                        |
 | **Namespace**       | -                                           |
 | **File to create**  | `./exam/course/1/audit-policy.yaml`        |
 
@@ -88,7 +88,7 @@ nothing else - it must not be able to create pods, or read secrets.
 | ------------------- | -------------------------------------------- |
 | **Points**          | 8                                            |
 | **CKS Domain**      | System Hardening                             |
-| **CKS Weight**      | 15%                                          |
+| **CKS Weight**      | 10%                                          |
 | **Namespace**       | -                                             |
 | **File to create**  | `./exam/course/4/kubelet-config.yaml`        |
 
@@ -110,7 +110,7 @@ config to `./exam/course/4/kubelet-config.yaml`.
 | ------------------- | -------------------------------------------- |
 | **Points**          | 8                                            |
 | **CKS Domain**      | System Hardening                             |
-| **CKS Weight**      | 15%                                          |
+| **CKS Weight**      | 10%                                          |
 | **Namespace**       | `workload-security`                          |
 | **Resources**       | Pod `seccomp-demo`                           |
 | **File to create**  | `./exam/course/5/seccomp-test.txt`           |
@@ -136,7 +136,7 @@ container and observing it fail, then save that command's output to
 | ------------------- | -------------------------------------------- |
 | **Points**          | 6                                            |
 | **CKS Domain**      | System Hardening                             |
-| **CKS Weight**      | 15%                                          |
+| **CKS Weight**      | 10%                                          |
 | **Namespace**       | -                                            |
 | **File to create**  | `./exam/course/6/kube-bench-report.txt`      |
 
