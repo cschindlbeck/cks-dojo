@@ -1,0 +1,36 @@
+version: "2"
+linters:
+  default: standard
+  enable:
+    - gosec
+    - errorlint
+    - bodyclose
+  exclusions:
+    rules:
+      # This tool exists to launch bash, kubectl and the user's shell, and to
+      # read files below the repo root and the session directory. The command
+      # names and paths come from flags, the exam config and the repo layout,
+      # never from network input.
+      - linters: [gosec]
+        text: "G204|G304|G702|G703"
+      # Test helpers write fake executables (kubectl, bash, scoring scripts)
+      # that need the execute bit, and test dirs are under t.TempDir().
+      - linters: [gosec]
+        path: '(_test\.go|internal/testutil/.*)$'
+        text: "G301|G306"
+      # Test requests send a bare cookie. The Secure, HttpOnly and SameSite
+      # attributes only matter on responses.
+      - linters: [gosec]
+        path: '_test\.go$'
+        text: "G124"
+      # websocket.Dial and the event stream hand out responses whose bodies
+      # the tests close in goroutines or the library owns. bodyclose cannot
+      # follow that.
+      - linters: [bodyclose]
+        path: '_test\.go$'
+formatters:
+  enable:
+    - gofmt
+issues:
+  # Report every finding. The default hides repeats of the same issue.
+  max-same-issues: 0

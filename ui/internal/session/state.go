@@ -84,14 +84,14 @@ func Peek(dir string) (State, error) {
 		return State{}, ErrNoSession
 	}
 	if err != nil {
-		return State{}, fmt.Errorf("%w: %s: %v", ErrUnreadable, path, err)
+		return State{}, fmt.Errorf("%w: %s: %w", ErrUnreadable, path, err)
 	}
 	var s State
 	if err := json.Unmarshal(raw, &s); err != nil {
-		return State{}, fmt.Errorf("%w: %s: %v", ErrUnreadable, path, err)
+		return State{}, fmt.Errorf("%w: %s: %w", ErrUnreadable, path, err)
 	}
 	if err := validate(s); err != nil {
-		return State{}, fmt.Errorf("%w: %s: %v", ErrUnreadable, path, err)
+		return State{}, fmt.Errorf("%w: %s: %w", ErrUnreadable, path, err)
 	}
 	return s, nil
 }

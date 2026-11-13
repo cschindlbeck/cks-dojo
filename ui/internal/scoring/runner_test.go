@@ -99,7 +99,7 @@ func TestScoreTimeout(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for syscall.Kill(pid, 0) == nil {
 		if time.Now().After(deadline) {
-			syscall.Kill(pid, syscall.SIGKILL)
+			_ = syscall.Kill(pid, syscall.SIGKILL)
 			t.Fatal("child process still alive after timeout")
 		}
 		time.Sleep(20 * time.Millisecond)

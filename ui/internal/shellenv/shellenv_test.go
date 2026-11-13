@@ -213,7 +213,7 @@ func TestShellHasAliasAndContext(t *testing.T) {
 	}
 	var out strings.Builder
 	deadline := time.After(15 * time.Second)
-	for !(strings.Contains(out.String(), "k is aliased to") && strings.Contains(out.String(), dir)) {
+	for !strings.Contains(out.String(), "k is aliased to") || !strings.Contains(out.String(), dir) {
 		select {
 		case b := <-live:
 			out.Write(b)

@@ -59,7 +59,7 @@ func (r Runner) Score(ctx context.Context) Result {
 		return fail("scoring script failed", err.Error())
 	}
 	if err := logf.Chmod(0o600); err != nil {
-		logf.Close()
+		_ = logf.Close()
 		return fail("scoring script failed", err.Error())
 	}
 
@@ -69,7 +69,7 @@ func (r Runner) Score(ctx context.Context) Result {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	runErr := cmd.Run()
-	logf.Close()
+	_ = logf.Close()
 
 	data, _ := os.ReadFile(r.LogPath)
 	switch {

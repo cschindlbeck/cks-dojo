@@ -464,7 +464,8 @@ func foregroundGroup(ptmx *os.File) (int, error) {
 	var pgrp int32
 	var errno syscall.Errno
 	err = conn.Control(func(fd uintptr) {
-		_, _, errno = syscall.Syscall(syscall.SYS_IOCTL, fd, uintptr(syscall.TIOCGPGRP), uintptr(unsafe.Pointer(&pgrp)))
+		// TIOCGPGRP needs a pointer to an int32 in a raw ioctl.
+		_, _, errno = syscall.Syscall(syscall.SYS_IOCTL, fd, uintptr(syscall.TIOCGPGRP), uintptr(unsafe.Pointer(&pgrp))) //nolint:gosec // G103: no safe API for ioctl
 	})
 	if err != nil {
 		return 0, err

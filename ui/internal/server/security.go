@@ -83,7 +83,8 @@ func secure(token string, port int, next http.Handler) http.Handler {
 				deny(w, http.StatusForbidden, "Forbidden")
 				return
 			}
-			http.SetCookie(w, &http.Cookie{
+			// No Secure flag: the server listens on plain http at 127.0.0.1 only.
+			http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124: Secure would drop the cookie on http
 				Name:     cookieName,
 				Value:    token,
 				Path:     "/",
