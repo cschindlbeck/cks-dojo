@@ -5,24 +5,62 @@
 # cks-dojo
 
 A minimal, local CKS (Certified Kubernetes Security Specialist) exam simulator,
-inspired by [ckad-dojo](https://github.com/TiPunchLabs/ckad-dojo). No CLI, no
-web UI - just questions, an idempotent setup script, and bash-based scoring,
+inspired by [ckad-dojo](https://github.com/TiPunchLabs/ckad-dojo). The exam
+runs in a local browser UI with a task panel, browser terminals and a timer. It
+sits on top of questions, an idempotent setup script, and bash-based scoring,
 run against a dedicated multi-node minikube cluster.
 
 ## Quick start
 
 Run `./cks-dojo.sh` without arguments to open an interactive menu: start an
-exam, score an exam, or reset the cluster. The steps below do the same from
-the command line.
+exam, score an exam, or reset the cluster. Option 1 runs the setup, asks for
+the mode (practice or strict), and opens the exam in your default browser. The
+steps below do the same from the command line.
 
 1. Read [PREREQUISITES.md](PREREQUISITES.md) and start the cluster.
 2. `./cks-dojo.sh 1 setup` (add `--reset` to delete answer files from a
    previous attempt in `exam/course/`)
-3. Solve each question in `./exam/course/<question-number>/` (see
+3. `./cks-dojo.sh 1 exam` starts the exam UI and opens it in the browser.
+   See "Exam UI" below.
+4. Solve each question in `./exam/course/<question-number>/` (see
    `exams/cks-simulation1/questions.md`). All paths in the questions are
    relative to the repo root.
-4. `./cks-dojo.sh 1 score`
-5. Stuck? Check `exams/cks-simulation1/solutions.md`.
+5. Click "End exam" in the UI. This runs the scoring. Without the UI, run
+   `./cks-dojo.sh 1 score`.
+6. Stuck? Check `exams/cks-simulation1/solutions.md`.
+
+The `exam` action does not run the setup. Run `setup` first.
+
+```text
+./cks-dojo.sh <n> exam [--strict] [--new] [--port <port>] [--no-open] [--duration <minutes>]
+```
+
+| Option                  | Effect                                                              |
+| ----------------------- | ------------------------------------------------------------------- |
+| `--strict`              | Strict mode for a new session (see the table below)                 |
+| `--new`                 | Discard an existing session and start a new one                     |
+| `--port <port>`         | Listen on this port of 127.0.0.1 (default: a free port)             |
+| `--no-open`             | Do not open a browser. Open the URL from the terminal yourself      |
+| `--duration <minutes>`  | Exam length for a new session (default: `EXAM_DURATION`)            |
+
+The script builds `bin/cks-dojo-ui` with Go on first use, and again when a file
+under `ui/` changed.
+
+There are two modes. You choose one when you start a new session.
+
+|                         | Practice                          | Strict                                       |
+| ----------------------- | --------------------------------- | -------------------------------------------- |
+| Pause                   | Yes                               | No                                           |
+| Clock                   | Counts active time only           | Wall clock from the start                    |
+| Server stopped (Ctrl-C) | Clock pauses                      | Clock runs on                                |
+| After the end           | Result shows at once              | "Exam submitted", result after "Show result" |
+
+Only one session exists at a time. Its state lives in `exam/.session/`
+(git-ignored). Without `--new`, `./cks-dojo.sh <n> exam` resumes an active
+session and shows the result of an ended session. A resume never runs setup and
+never deletes answer files. `--strict` and `--duration` apply only to a new
+session. A session of another exam number needs `--new`. If you resume a strict
+session after its deadline, the exam ends and gets scored at once.
 
 Want a clean cluster? `./cks-dojo.sh 1 recreate` deletes the `cks-dojo`
 minikube profile, creates it again, and runs `setup --reset`. It asks for
@@ -31,6 +69,96 @@ confirmation first; add `--yes` to skip the prompt.
 Prefer running things directly? `cd exams/cks-simulation1 && ./setup.sh` /
 `./run-scoring.sh` still works exactly as before - `cks-dojo.sh` is a thin
 convenience wrapper, not a replacement.
+
+## Exam UI
+
+`./cks-dojo.sh <n> exam` starts a local server (`bin/cks-dojo-ui`) and prints
+the URL, the mode and the remaining time. It logs session events in that
+terminal. Press Ctrl-C to stop it. In practice mode this pauses the clock.
+
+- **Layout.** The task panel is on the left, the terminal on the right. Drag
+  the border to resize. Above the panel: a task dropdown with a marker for the
+  current, visited and flagged questions, and Previous and Next buttons.
+- **Timer.** A bar and the text "Time remaining: N minutes". Alerts appear at 30,
+  15 and 5 minutes. The server owns the clock. A browser refresh, a closed tab
+  or a server restart does not reset it.
+- **Pause.** Practice mode only. The pause overlay hides the questions, and the
+  server drops terminal input while paused. A pause is a break, not extra work
+  time.
+- **Flags.** "Flag this to return to later" marks a question. The end dialog
+  lists the flagged questions and the questions you never opened.
+- **End and scoring.** "End exam" always asks for confirmation. Then the server
+  runs the unchanged `run-scoring.sh`. The result view shows the points per
+  question, the pass and fail criteria, the total and PASS or FAIL. In strict
+  mode, the UI first shows "Exam submitted" and waits for "Show result". The
+  server terminal hides the result in strict mode too. The scoring log is in
+  `exam/.session/scoring.log`. When the time runs out, the exam ends and gets
+  scored by itself.
+- **Scoring failed.** Before scoring, the server checks that the cluster
+  answers. If it does not, the result says "Scoring failed: cluster not
+  reachable". Start the cluster and click "Retry scoring".
+- **Terminal tabs.** Up to 6 terminals. Click `+` for a new one. A refresh keeps
+  the scrollback. Shells do not survive a restart of the server.
+- **Copy and paste.** Ctrl+Shift+C and Ctrl+Shift+V. In Chrome, Ctrl+Shift+C can
+  open DevTools instead (the browser owns this shortcut).
+- **Docs menu.** Links to the sites the real exam allows. Each opens in a new
+  tab:
+  - https://kubernetes.io/docs/
+  - https://kubernetes.io/blog/
+  - https://falco.org/docs/
+  - https://etcd.io/docs/
+  - https://kubernetes-sigs.github.io/bom/cli-reference/
+  - https://kubernetes.github.io/ingress-nginx/user-guide/nginx-configuration/
+  - https://docs.cilium.io/
+  - https://istio.io/latest/docs/
+- **Close warning.** The browser asks before it closes the page while the exam
+  runs. Closing it anyway loses nothing.
+
+### The exam shell
+
+Each terminal runs bash from the repo root. It has the `k` alias and kubectl
+completion, and it does not load your `~/.bashrc`. It uses its own kubeconfig,
+`exam/.session/kubeconfig`, that holds only the exam's minikube context. Your
+global kubeconfig and its current context are never changed. The other files
+in `exam/.session/` are `session.json`, `bashrc`, `scoring.log` and `lock`.
+
+### Security
+
+The web terminal gives code execution with your rights. The server protects it
+like this:
+
+- It listens on 127.0.0.1 only. No option changes that.
+- A random token is made at each server start. The URL carries it once. Then an
+  HttpOnly, SameSite=Strict cookie replaces it.
+- The server checks the Host and Origin headers, and sends no CORS headers.
+- All assets are embedded. The UI makes no network requests.
+- Use it on a personal machine only. Browsers scope cookies by host, not by
+  port, so another local user's server on 127.0.0.1 could get your cookie. The
+  URL with the token also shows in the process list for a moment.
+
+## Differences from the real exam
+
+Source: https://docs.linuxfoundation.org/tc-docs/certification (checked
+2026-11-13). "Confirmed" means the Linux Foundation docs say it. The other rows
+come from screenshots or are unknown.
+
+| Topic                  | Real exam                                                                    | Status                      | cks-dojo                                         |
+| ---------------------- | ---------------------------------------------------------------------------- | --------------------------- | ------------------------------------------------ |
+| Tasks                  | 15 to 20                                                                     | Confirmed                   | 11                                               |
+| Pass score             | 67%                                                                          | Confirmed                   | `exam.conf` says 66%                             |
+| Points per task        | Unknown                                                                      | Not confirmed               | Shown, from `questions.md`                       |
+| Navigation             | Task dropdown, next arrow, "Flag this to return to later", "I am satisfied, next" | Screenshots only       | Dropdown, Previous, Next, flag                   |
+| Previous button        | Unknown                                                                      | Not confirmed               | Yes                                              |
+| Notepad                | Unknown                                                                      | Not confirmed               | No                                               |
+| Clusters               | One SSH host per task, back to `base` after each task. No `kubectl config use-context` | Confirmed         | One cluster and one shell host, not modeled      |
+| Result                 | Email within 24 hours, no result per task                                    | Confirmed                   | Practice shows it at once. Strict hides it until you ask |
+| Shell tools            | `k` alias, bash completion, `yq`, `curl`, `wget`, `man`                      | Confirmed                   | `k` alias and completion                         |
+| vim, nano, tmux, jq    | Unknown                                                                      | Not confirmed               | vim and nano expected on your host               |
+| Several terminals      | Terminal has a "Tabs" menu                                                   | Screenshots only            | Terminal tabs                                    |
+| Copy and paste         | Ctrl+Shift+C, Ctrl+Shift+V. Ctrl+W closes things                             | Confirmed                   | Copy and paste keys. Close warning               |
+
+Duration (2 hours), the task panel on the left and the allowed docs match the
+real exam. The timer text matches. The bar look comes from screenshots.
 
 ## What's here
 
@@ -46,6 +174,24 @@ convenience wrapper, not a replacement.
   cluster targets aren't supported yet.
 - No AppArmor questions - seccomp is used instead, since it works identically
   across all supported hosts (see PREREQUISITES.md for why).
-- No full CLI or web UI (`cks-dojo.sh` only forwards to the exam's setup and
-  scoring scripts). No automated timer; self-time against the 120 minutes
-  noted in `exam.conf`.
+- Shells do not survive a restart of the UI server. After a minikube restart,
+  restart the UI server too, because the API port can change.
+- A background job that ignores SIGHUP survives a closed terminal tab or a
+  server stop.
+- The exam UI is for a personal machine only (see "Security" above).
+
+## Development
+
+| Command      | What it does                                                          |
+| ------------ | --------------------------------------------------------------------- |
+| `make lint`  | shellcheck, shfmt, golangci-lint and Biome (check only, CI runs it)   |
+| `make test`  | Go tests with the race detector, and the JS logic tests               |
+| `make build` | Builds `bin/cks-dojo-ui`                                              |
+| `make fmt`   | Rewrites shell, Go and JS files in place                              |
+
+Tools: Go (see `ui/go.mod`), `shellcheck`, `shfmt`, `golangci-lint` v2.15.0, and
+Node for `npx` Biome. The JS tests need Node 22.7 or later.
+
+The frontend has no build step and uses no CDN. xterm.js is vendored through
+`scripts/vendor-xterm.sh`. Versions and checksums are in
+`ui/web/vendor/xterm/VERSIONS`.

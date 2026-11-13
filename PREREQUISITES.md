@@ -14,6 +14,16 @@ any other minikube profile you may already have running.
 `kube-bench` (question 6) runs as a Kubernetes Job using the official
 `aquasec/kube-bench` image, no local install needed.
 
+## Exam UI
+
+The browser exam UI (`./cks-dojo.sh <n> exam`) needs a few more tools. `setup`,
+`score` and `recreate` work without them.
+
+- Go (version in `ui/go.mod`). `cks-dojo.sh` builds `bin/cks-dojo-ui` with it.
+- bash 4.1 or later, plus bash-completion v2. macOS ships bash 3.2, and kubectl
+  completion needs 4.1 or later. Install both: `brew install bash bash-completion@2`
+- `vim` and `nano`. The exam shell warns at start if one is missing.
+
 ## Start the cluster
 
 ```bash
@@ -24,6 +34,10 @@ This creates a 2-node cluster (one control-plane node named `cks-dojo`, one work
 named `cks-dojo-m02`) on its own profile, isolated from any other minikube cluster
 on your machine. Allocate enough resources to Docker/your VM driver to run this
 alongside anything else you have (4+ CPUs / 8+ GB RAM recommended for this profile).
+
+Optional: add `--keep-context` if you do not want minikube to switch your
+current kubectl context to `cks-dojo`. The exam UI works either way, because its
+shells use their own kubeconfig.
 
 Verify:
 
