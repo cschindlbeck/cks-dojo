@@ -1,0 +1,272 @@
+/* Exam UI layout. Colors live here only; terminals.js reads the terminal
+   colors and the monospace font from these properties. */
+
+:root {
+	--color-page: #eef0f3;
+	--color-surface: #ffffff;
+	--color-border: #c9ced6;
+	--color-text: #1f2633;
+	--color-text-muted: #5a6372;
+	--color-accent: #2a5bb8;
+	--color-focus: #2f6fed;
+	--color-topbar-bg: #233046;
+	--color-topbar-text: #f1f3f7;
+	--color-splitter: #d5d9e0;
+	--color-splitter-active: #9aa4b5;
+	--color-tab-bg: #2b2f36;
+	--color-tab-text: #b8bec8;
+	--color-tab-hover-bg: #353a42;
+	--color-tab-active-bg: #1b1d21;
+	--color-tab-active-text: #ffffff;
+	--color-tab-status: #e3b341;
+	--color-terminal-bg: #1b1d21;
+	--color-terminal-fg: #e4e6ea;
+	--color-terminal-cursor: #e4e6ea;
+	--color-terminal-selection: #3f5c8a;
+
+	--font-ui:
+		system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+		sans-serif;
+	--font-mono:
+		ui-monospace, "SF Mono", Menlo, Monaco, "DejaVu Sans Mono", Consolas,
+		"Liberation Mono", monospace;
+
+	--topbar-height: 56px;
+	--tab-strip-height: 36px;
+	--splitter-width: 6px;
+}
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+/* These elements set display, which would override the hidden attribute. */
+.app[hidden],
+.fatal[hidden] {
+	display: none;
+}
+
+html,
+body {
+	height: 100%;
+	margin: 0;
+}
+
+body {
+	background: var(--color-page);
+	color: var(--color-text);
+	font-family: var(--font-ui);
+	font-size: 15px;
+	line-height: 1.5;
+}
+
+code,
+pre,
+kbd {
+	font-family: var(--font-mono);
+}
+
+:focus-visible {
+	outline: 2px solid var(--color-focus);
+	outline-offset: 1px;
+}
+
+/* Page shell */
+
+.app {
+	display: grid;
+	grid-template-rows: var(--topbar-height) minmax(0, 1fr);
+	height: 100vh;
+}
+
+.topbar {
+	display: flex;
+	align-items: center;
+	gap: 16px;
+	padding: 0 16px;
+	background: var(--color-topbar-bg);
+	color: var(--color-topbar-text);
+}
+
+.topbar-title {
+	flex: 0 0 auto;
+	font-weight: 600;
+	white-space: nowrap;
+}
+
+.topbar-timer {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.topbar-actions {
+	display: flex;
+	flex: 0 0 auto;
+	align-items: center;
+	gap: 8px;
+}
+
+.workspace {
+	--split: 45%;
+	display: grid;
+	grid-template-columns: var(--split) var(--splitter-width) minmax(0, 1fr);
+	min-height: 0;
+	overflow: hidden;
+}
+
+.panel {
+	min-width: 0;
+	min-height: 0;
+}
+
+.panel-left {
+	overflow: auto;
+	background: var(--color-surface);
+}
+
+.question-panel {
+	padding: 16px 20px 24px;
+}
+
+.panel-right {
+	display: flex;
+	flex-direction: column;
+	background: var(--color-terminal-bg);
+}
+
+/* Splitter */
+
+.splitter {
+	background: var(--color-splitter);
+	cursor: col-resize;
+	touch-action: none;
+}
+
+.splitter:hover,
+.splitter:focus-visible,
+body.is-resizing .splitter {
+	background: var(--color-splitter-active);
+}
+
+body.is-resizing {
+	cursor: col-resize;
+	user-select: none;
+}
+
+/* Terminal tabs */
+
+.tab-strip {
+	display: flex;
+	flex: 0 0 var(--tab-strip-height);
+	align-items: stretch;
+	background: var(--color-tab-bg);
+	overflow-x: auto;
+}
+
+.tab-list {
+	display: flex;
+	align-items: stretch;
+}
+
+.tab {
+	display: flex;
+	align-items: center;
+	color: var(--color-tab-text);
+}
+
+.tab:hover {
+	background: var(--color-tab-hover-bg);
+}
+
+.tab.is-active {
+	background: var(--color-tab-active-bg);
+	color: var(--color-tab-active-text);
+}
+
+.tab-label,
+.tab-close,
+.tab-add {
+	border: 0;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	font-size: 13px;
+	cursor: pointer;
+}
+
+.tab-label {
+	height: 100%;
+	padding: 0 12px;
+	white-space: nowrap;
+}
+
+.tab-status {
+	color: var(--color-tab-status);
+	font-size: 12px;
+}
+
+.tab-close {
+	height: 100%;
+	padding: 0 10px 0 2px;
+	font-size: 16px;
+	line-height: 1;
+}
+
+.tab-close:hover {
+	color: var(--color-tab-active-text);
+}
+
+.tab-add {
+	padding: 0 14px;
+	color: var(--color-tab-text);
+	font-size: 18px;
+	line-height: 1;
+}
+
+.tab-add:hover:not(:disabled) {
+	background: var(--color-tab-hover-bg);
+	color: var(--color-tab-active-text);
+}
+
+.tab-close:disabled,
+.tab-add:disabled {
+	cursor: default;
+	opacity: 0.4;
+}
+
+/* Terminals. All views keep their size, so a hidden one still measures
+   correctly; only the active one is visible. No padding on .term-view, as
+   the fit addon reads the size of this element. */
+
+.terminal-area {
+	position: relative;
+	flex: 1 1 auto;
+	min-height: 0;
+}
+
+.term-view {
+	position: absolute;
+	inset: 6px 4px 4px 10px;
+	visibility: hidden;
+}
+
+.term-view.is-active {
+	visibility: visible;
+}
+
+/* Full-page message when the page has no session */
+
+.fatal {
+	position: fixed;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 32px;
+	background: var(--color-page);
+	color: var(--color-text);
+	font-size: 18px;
+	text-align: center;
+}

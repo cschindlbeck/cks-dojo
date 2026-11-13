@@ -2,9 +2,38 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CKS Dojo</title>
+<link rel="stylesheet" href="/static/vendor/xterm/xterm.css">
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/vendor/xterm/xterm.js"></script>
+<script src="/static/vendor/xterm/addon-fit.js"></script>
+<script type="module" src="/static/js/main.js"></script>
 </head>
 <body>
-<h1>CKS Dojo</h1>
+<div id="app" class="app">
+	<header class="topbar">
+		<div id="topbar-title" class="topbar-title"></div>
+		<div id="topbar-timer" class="topbar-timer"></div>
+		<div id="topbar-actions" class="topbar-actions"></div>
+	</header>
+	<main id="workspace" class="workspace">
+		<section class="panel panel-left" aria-label="Question">
+			<div id="question-panel" class="question-panel"></div>
+		</section>
+		<div id="splitter" class="splitter" role="separator" tabindex="0"
+			aria-orientation="vertical" aria-label="Resize the panels"
+			aria-valuemin="20" aria-valuemax="80"></div>
+		<section class="panel panel-right" aria-label="Terminal">
+			<div class="tab-strip">
+				<div id="terminal-tabs" class="tab-list" role="group" aria-label="Terminals"></div>
+				<button id="terminal-add" class="tab-add" type="button" aria-label="Open a new terminal" title="Open a new terminal">+</button>
+			</div>
+			<div id="terminal-area" class="terminal-area"></div>
+		</section>
+	</main>
+</div>
+<div id="overlay-root"></div>
+<div id="fatal" class="fatal" role="alert" hidden></div>
 </body>
 </html>

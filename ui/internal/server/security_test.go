@@ -275,7 +275,7 @@ func TestSecurityHeaders(t *testing.T) {
 		rec := serve(r)
 		h := rec.Header()
 		csp := h.Get("Content-Security-Policy")
-		if csp != "default-src 'self'; connect-src 'self'; frame-ancestors 'none'" {
+		if csp != "default-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'" {
 			t.Errorf("case %d (%d): csp = %q", i, rec.Code, csp)
 		}
 		if h.Get("X-Content-Type-Options") != "nosniff" ||

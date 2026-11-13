@@ -5,5 +5,5 @@ import "embed"
 
 // FS holds the embedded UI files.
 //
-//go:embed index.html
+//go:embed index.html app.css js vendor
 var FS embed.FS
