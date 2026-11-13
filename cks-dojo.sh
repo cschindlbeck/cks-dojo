@@ -4,7 +4,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 usage() {
-	echo "Usage: $0 [<exam-number> <setup [--reset]|score|recreate [--yes]>]"
+	echo "Usage: $0 [<exam-number> <setup [--reset]|score|recreate [--yes]|exam [--strict] [--new] [--port <port>] [--no-open] [--duration <minutes>]>]"
 	echo
 	echo "Run without arguments to open the interactive menu."
 	echo
@@ -164,10 +164,14 @@ action_heading() {
 
 # Runs this script with arguments in a child process, so a failing or
 # interrupted action returns to the menu instead of ending the TUI.
+# Always returns 0 (the script runs with set -e). The exit code of the action
+# is in ACTION_RC.
+ACTION_RC=0
 run_action() {
 	local rc=0
 	IN_ACTION=true
 	"$REPO_ROOT/cks-dojo.sh" "$@" || rc=$?
+	ACTION_RC=$rc
 	if [ "$rc" -eq 130 ]; then
 		echo -e "\n${YELLOW}Action interrupted.${NC}"
 	elif [ "$rc" -ne 0 ]; then
@@ -179,18 +183,101 @@ count_answer_files() {
 	find "$REPO_ROOT/exam/course" -mindepth 2 -type f 2>/dev/null | wc -l | tr -d ' '
 }
 
+# Builds bin/cks-dojo-ui when it is missing or older than a file under ui/.
+# Returns 1 when a build is necessary and Go is missing.
+build_ui() {
+	local bin="$REPO_ROOT/bin/cks-dojo-ui"
+	if [ -f "$bin" ] && [ -z "$(find "$REPO_ROOT/ui" -type f -newer "$bin" | head -1)" ]; then
+		return 0
+	fi
+	if ! command -v go >/dev/null 2>&1; then
+		echo "Error: the exam UI needs Go (see PREREQUISITES.md)." >&2
+		return 1
+	fi
+	echo "Building the exam UI..."
+	go build -C "$REPO_ROOT/ui" -o "$bin" .
+}
+
 start_exam() {
-	local files
+	local files state rest num mode minutes key strict=""
 	select_exam "Start a test exam" || return 0
 	action_heading "Start a test exam"
+	build_ui || {
+		pause
+		return 0
+	}
+
+	state="" rest=""
+	read -r state rest < <("$REPO_ROOT/bin/cks-dojo-ui" status --repo-root "$REPO_ROOT") || true
+	case "$state" in
+	active | ended | unreadable)
+		case "$state" in
+		active)
+			read -r num mode minutes <<<"$rest"
+			echo "Found a $mode session of exam $num with $minutes minute(s) left."
+			;;
+		ended)
+			num="$rest"
+			echo "Found a finished session of exam $num."
+			;;
+		*)
+			# The path is the rest of the line and can hold spaces.
+			echo "The session file cannot be read: $rest"
+			;;
+		esac
+		echo
+		while true; do
+			case "$state" in
+			active) printf '  r. Resume   n. New exam (discards the session)   b. Back: ' ;;
+			ended) printf '  v. View result   n. New exam   b. Back: ' ;;
+			*) printf '  n. New exam (discards the session file)   b. Back: ' ;;
+			esac
+			read_key key
+			echo
+			case "$key" in
+			[Bb]) return 0 ;;
+			[Nn]) break ;;
+			[Rr])
+				[ "$state" = active ] || {
+					invalid_choice "$key"
+					continue
+				}
+				run_action "$num" exam
+				pause
+				return 0
+				;;
+			[Vv])
+				[ "$state" = ended ] || {
+					invalid_choice "$key"
+					continue
+				}
+				run_action "$num" exam
+				pause
+				return 0
+				;;
+			*) invalid_choice "$key" ;;
+			esac
+		done
+		echo
+		;;
+	esac
+
 	files="$(count_answer_files)"
 	if [ "$files" -gt 0 ] && confirm "Found $files answer file(s) from a previous attempt in exam/course/. Delete them?"; then
 		run_action "$SELECTED_NUM" setup --reset
 	else
 		run_action "$SELECTED_NUM" setup
 	fi
-	echo -e "\nQuestions: exams/cks-simulation${SELECTED_NUM}/questions.md"
-	echo "Answers:   exam/course/<question-number>/"
+	if [ "$ACTION_RC" -ne 0 ]; then
+		pause
+		return 0
+	fi
+	echo
+	if confirm "Strict mode (no pause, result hidden until you ask)?"; then
+		strict="--strict"
+	fi
+	echo -e "\nAnswers go to exam/course/<question-number>/ in the repo root."
+	run_action "$SELECTED_NUM" exam --new ${strict:+"$strict"}
 	pause
 }
 
@@ -267,6 +354,10 @@ setup)
 score)
 	exec "$EXAM_DIR/run-scoring.sh"
 	;;
+exam)
+	build_ui
+	exec "$REPO_ROOT/bin/cks-dojo-ui" serve --repo-root "$REPO_ROOT" --exam "$NUM" "${@:3}"
+	;;
 recreate)
 	source "$EXAM_DIR/exam.conf"
 	if [ "${3:-}" != "--yes" ]; then
@@ -285,7 +376,7 @@ recreate)
 	exec "$EXAM_DIR/setup.sh" --reset
 	;;
 *)
-	echo "Error: unknown action '$ACTION' (expected 'setup', 'score' or 'recreate')" >&2
+	echo "Error: unknown action '$ACTION' (expected 'setup', 'score', 'recreate' or 'exam')" >&2
 	usage
 	exit 1
 	;;
