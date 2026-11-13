@@ -118,10 +118,10 @@ func TestValidate(t *testing.T) {
 		wantErr string // empty means no error
 	}{
 		{"ok", cfg, []Question{q(1, 1), q(2, 2), q(3, 3)}, ""},
-		{"gap", cfg, []Question{q(1, 1), q(2, 2), q(4, 3)}, "4"},
-		{"count", Config{TotalQuestions: 4, TotalPoints: 6}, []Question{q(1, 1), q(2, 2), q(3, 3)}, "4"},
-		{"points sum", Config{TotalQuestions: 3, TotalPoints: 10}, []Question{q(1, 1), q(2, 2), q(3, 3)}, "10"},
-		{"table points", cfg, []Question{q(1, 1), {Number: 2, Points: 2, Meta: []MetaRow{{"Points", "5"}}}, q(3, 3)}, "question 2"},
+		{"gap", cfg, []Question{q(1, 1), q(2, 2), q(4, 3)}, "position 3 has number 4, want 3"},
+		{"count", Config{TotalQuestions: 4, TotalPoints: 6}, []Question{q(1, 1), q(2, 2), q(3, 3)}, "found 3 questions, TOTAL_QUESTIONS is 4"},
+		{"points sum", Config{TotalQuestions: 3, TotalPoints: 10}, []Question{q(1, 1), q(2, 2), q(3, 3)}, "add up to 6, TOTAL_POINTS is 10"},
+		{"table points", cfg, []Question{q(1, 1), {Number: 2, Points: 2, Meta: []MetaRow{{"Points", "5"}}}, q(3, 3)}, "question 2: Points row is \"5\" but heading says 2"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -136,5 +136,18 @@ func TestValidate(t *testing.T) {
 				t.Fatalf("err = %v, want it to contain %q", err, tt.wantErr)
 			}
 		})
+	}
+}
+
+func TestParseMalformedHeading(t *testing.T) {
+	md := "## Question 1 | A | 2 points\n\nok\n\n## Question 5 | Title | 5 pts\n"
+	_, err := ParseQuestions([]byte(md))
+	if err == nil || !strings.Contains(err.Error(), "line 5") || !strings.Contains(err.Error(), "## Question 5 | Title | 5 pts") {
+		t.Fatalf("err = %v", err)
+	}
+	// Other headings and fenced lines stay body text.
+	ok := "## Question 1 | A | 2 points\n\n## Other\n\n```\n## Question 5 | Title | 5 pts\n```\n"
+	if _, err := ParseQuestions([]byte(ok)); err != nil {
+		t.Fatal(err)
 	}
 }

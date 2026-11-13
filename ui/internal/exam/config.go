@@ -21,7 +21,11 @@ type Config struct {
 
 // printScript sources the config and prints the scalar keys, NUL separated.
 // The order matches the field order in LoadConfig.
-const printScript = `source "$1" && printf '%s\0' ` +
+// The keys are unset first so that only exam.conf can define them, never the
+// caller's environment.
+const printScript = `unset EXAM_NAME EXAM_ID EXAM_DURATION TOTAL_QUESTIONS TOTAL_POINTS ` +
+	`PASSING_PERCENTAGE MINIKUBE_PROFILE QUESTIONS_FILE LOCAL_PATH_PREFIX; ` +
+	`source "$1" && printf '%s\0' ` +
 	`"$EXAM_NAME" "$EXAM_ID" "$EXAM_DURATION" "$TOTAL_QUESTIONS" "$TOTAL_POINTS" ` +
 	`"$PASSING_PERCENTAGE" "$MINIKUBE_PROFILE" "$QUESTIONS_FILE" "$LOCAL_PATH_PREFIX"`
 
@@ -51,6 +55,17 @@ func LoadConfig(ctx context.Context, examDir string) (Config, error) {
 		QuestionsFile:   f[7],
 		LocalPathPrefix: f[8],
 	}
+	for _, req := range []struct{ key, val string }{
+		{"EXAM_NAME", cfg.Name},
+		{"EXAM_ID", cfg.ID},
+		{"MINIKUBE_PROFILE", cfg.MinikubeProfile},
+		{"QUESTIONS_FILE", cfg.QuestionsFile},
+		{"LOCAL_PATH_PREFIX", cfg.LocalPathPrefix},
+	} {
+		if req.val == "" {
+			return Config{}, fmt.Errorf("%s: %s is empty or not set", path, req.key)
+		}
+	}
 	ints := []struct {
 		key string
 		val string
@@ -65,6 +80,9 @@ func LoadConfig(ctx context.Context, examDir string) (Config, error) {
 		n, err := strconv.Atoi(in.val)
 		if err != nil {
 			return Config{}, fmt.Errorf("%s: %s=%q is not a number", path, in.key, in.val)
+		}
+		if n <= 0 || (in.key == "PASSING_PERCENTAGE" && n > 100) {
+			return Config{}, fmt.Errorf("%s: %s=%d is out of range", path, in.key, n)
 		}
 		*in.dst = n
 	}

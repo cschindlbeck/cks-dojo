@@ -48,7 +48,7 @@ func ParseQuestions(markdown []byte) ([]Question, error) {
 			return err
 		}
 	)
-	for _, line := range strings.Split(text, "\n") {
+	for i, line := range strings.Split(text, "\n") {
 		if marker, ok := fenceMarker(line); ok {
 			switch {
 			case fence == "":
@@ -66,6 +66,9 @@ func ParseQuestions(markdown []byte) ([]Question, error) {
 				p, _ := strconv.Atoi(m[3])
 				cur = &Question{Number: n, Title: strings.TrimSpace(m[2]), Points: p}
 				continue
+			}
+			if strings.HasPrefix(line, "## Question") {
+				return nil, fmt.Errorf("line %d: malformed question heading: %q", i+1, line)
 			}
 		}
 		if cur != nil {
