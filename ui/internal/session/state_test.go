@@ -100,6 +100,45 @@ func TestSaveWritesEmptySlicesAsArrays(t *testing.T) {
 	}
 }
 
+func TestSaveRejectsInvalidState(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "session.json")
+	bad := validState()
+	bad.Current = 99
+
+	if err := save(dir, bad); err == nil {
+		t.Fatal("save of an invalid state must fail")
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("file must not exist: %v", err)
+	}
+
+	if err := save(dir, validState()); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := save(dir, bad); err == nil {
+		t.Fatal("save of an invalid state must fail")
+	}
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != string(before) {
+		t.Error("invalid save changed the file")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 {
+		t.Errorf("want only session.json, got %v", entries)
+	}
+}
+
 func TestPeekNoSession(t *testing.T) {
 	if _, err := Peek(t.TempDir()); !errors.Is(err, ErrNoSession) {
 		t.Fatalf("err = %v, want ErrNoSession", err)

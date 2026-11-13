@@ -97,8 +97,12 @@ func Peek(dir string) (State, error) {
 }
 
 // save writes the state atomically: temp file in the same directory, then
-// rename. The directory gets mode 0700 and the file mode 0600.
+// rename. The directory gets mode 0700 and the file mode 0600. An invalid
+// state is refused and the file stays as it is.
 func save(dir string, s State) error {
+	if err := validate(s); err != nil {
+		return fmt.Errorf("refuse to save invalid session state: %w", err)
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
