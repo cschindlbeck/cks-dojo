@@ -180,6 +180,11 @@ run_action() {
 }
 
 count_answer_files() {
+	# exam/course/ does not exist before the first setup.
+	if [ ! -d "$REPO_ROOT/exam/course" ]; then
+		echo 0
+		return 0
+	fi
 	find "$REPO_ROOT/exam/course" -mindepth 2 -type f 2>/dev/null | wc -l | tr -d ' '
 }
 
@@ -210,6 +215,7 @@ start_exam() {
 	state="" rest=""
 	read -r state rest < <("$REPO_ROOT/bin/cks-dojo-ui" status --repo-root "$REPO_ROOT") || true
 	case "$state" in
+	none) ;;
 	active | ended | unreadable)
 		case "$state" in
 		active)
@@ -259,6 +265,11 @@ start_exam() {
 			esac
 		done
 		echo
+		;;
+	*)
+		echo -e "\n${RED}Error: could not read the session status.${NC}"
+		pause
+		return 0
 		;;
 	esac
 
