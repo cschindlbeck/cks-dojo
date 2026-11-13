@@ -10,8 +10,11 @@ linters:
       # This tool exists to launch bash, kubectl and the user's shell, and to
       # read files below the repo root and the session directory. The command
       # names and paths come from flags, the exam config and the repo layout,
-      # never from network input.
+      # never from network input. The HTTP handlers in internal/server are the
+      # injection surface of the web terminal, so this exclusion does not
+      # apply there: a future command or path call in a handler is reported.
       - linters: [gosec]
+        path-except: 'internal/server/'
         text: "G204|G304|G702|G703"
       # Test helpers write fake executables (kubectl, bash, scoring scripts)
       # that need the execute bit, and test dirs are under t.TempDir().
