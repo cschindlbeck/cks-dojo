@@ -102,6 +102,23 @@ func TestModuleReferencesExist(t *testing.T) {
 	}
 }
 
+// TestNoTestFilesEmbedded keeps the JS tests (ui/web/jstest) out of the
+// binary.
+func TestNoTestFilesEmbedded(t *testing.T) {
+	err := fs.WalkDir(FS, ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if strings.HasSuffix(name, ".test.js") || name == "jstest" {
+			t.Errorf("test file embedded: %s", name)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestNoInlineCodeOrExternalURLs keeps the page within the CSP: no inline
 // script, no inline event handler, no style attribute, nothing loaded from
 // another host.

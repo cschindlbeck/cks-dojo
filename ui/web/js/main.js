@@ -4,8 +4,12 @@
 // cycle is safe as long as they use store only inside functions, never at
 // the top level of the module.
 
+import { initDialogs } from "./dialogs.js";
+import { initQuestions } from "./questions.js";
+import { initResult } from "./result.js";
 import { initSplitter } from "./splitter.js";
 import { initTerminals, stopTerminals } from "./terminals.js";
+import { initTimer } from "./timer.js";
 
 const NOT_CONNECTED =
 	"This page is not connected to a running exam session. Open the URL that cks-dojo printed in the terminal.";
@@ -116,6 +120,14 @@ function showFatal(message) {
 	fatal.hidden = false;
 }
 
+// showTitle shows the exam name and the mode. The mode of a session does
+// not change.
+function showTitle() {
+	document.getElementById("exam-name").textContent = store.exam.name;
+	document.getElementById("exam-mode").textContent = store.state.mode;
+	document.title = `${store.exam.name} | CKS Dojo`;
+}
+
 async function boot() {
 	initSplitter(
 		document.getElementById("workspace"),
@@ -123,6 +135,11 @@ async function boot() {
 	);
 	store.exam = await getJSON("/api/exam");
 	store.setState(await getJSON("/api/state"));
+	showTitle();
+	initTimer();
+	initDialogs();
+	initQuestions();
+	initResult();
 	openEventStream();
 	initTerminals(
 		document.getElementById("terminal-tabs"),
