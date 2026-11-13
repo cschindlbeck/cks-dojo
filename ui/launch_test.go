@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,6 +24,8 @@ import (
 
 	"cks-dojo/ui/internal/session"
 	"cks-dojo/ui/internal/testutil"
+
+	"github.com/coder/websocket"
 )
 
 const waitLimit = 20 * time.Second
@@ -446,7 +449,7 @@ func TestServeEndToEnd(t *testing.T) {
 	for _, want := range []string{
 		"CKS Dojo exam session\n  Exam:      Fake Exam\n  Mode:      practice\n  Remaining: 120 minutes\n",
 		"Press Ctrl-C to stop the session.\n",
-		"Session stopped. The clock is paused. Run the same command to resume.\n",
+		"Session stopped. The clock is paused. Run \"./cks-dojo.sh 1 exam\" to resume.\n",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
@@ -606,5 +609,142 @@ func TestServePortInUse(t *testing.T) {
 	}
 	if !bytes.Equal(before, after) {
 		t.Fatalf("session.json changed after a failed start:\nbefore %s\nafter %s", before, after)
+	}
+}
+
+func TestServeStopsWithOpenStreams(t *testing.T) {
+	root := testutil.FakeRepo(t)
+	testutil.FakeKubectl(t, kubectlScript(0))
+
+	p := startBin(t, "serve", "--repo-root", root, "--exam", "1", "--no-open", "--port", "0")
+	rawURL, _ := p.url(t)
+	b := openURL(t, rawURL)
+
+	// Event stream, read until it ends.
+	evCtx, evCancel := context.WithCancel(context.Background())
+	defer evCancel()
+	req, err := http.NewRequestWithContext(evCtx, "GET", b.base+"/api/events", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	streamClient := &http.Client{Jar: b.client.Jar} // no client timeout on a stream
+	resp, err := streamClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != 200 {
+		t.Fatalf("events: code %d", resp.StatusCode)
+	}
+	streamEnded := make(chan struct{})
+	go func() {
+		defer close(streamEnded)
+		defer func() { _ = resp.Body.Close() }()
+		_, _ = io.Copy(io.Discard, resp.Body)
+	}()
+
+	// Terminal 1 WebSocket: read the replay, then ask the shell for its PID.
+	wsCtx, wsCancel := context.WithTimeout(context.Background(), waitLimit)
+	defer wsCancel()
+	conn, _, err := websocket.Dial(wsCtx, "ws"+strings.TrimPrefix(b.base, "http")+"/ws/term/1", &websocket.DialOptions{
+		HTTPClient: b.client,
+		HTTPHeader: http.Header{"Origin": {b.base}},
+	})
+	if err != nil {
+		t.Fatalf("dial terminal 1: %v", err)
+	}
+	defer func() { _ = conn.CloseNow() }()
+	if _, _, err := conn.Read(wsCtx); err != nil {
+		t.Fatalf("read replay: %v", err)
+	}
+	if err := conn.Write(wsCtx, websocket.MessageBinary, []byte("echo \"PID=$$\"\n")); err != nil {
+		t.Fatal(err)
+	}
+	pidRe := regexp.MustCompile(`PID=(\d+)`)
+	var termOut []byte
+	shellPID := 0
+	for shellPID == 0 {
+		_, data, err := conn.Read(wsCtx)
+		if err != nil {
+			t.Fatalf("read terminal output: %v (so far %q)", err, termOut)
+		}
+		termOut = append(termOut, data...)
+		if m := pidRe.FindSubmatch(termOut); m != nil {
+			if _, err := fmt.Sscan(string(m[1]), &shellPID); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	// The socket must keep being read, or a blocked write could hide a hang.
+	go func() {
+		for {
+			if _, _, err := conn.Read(context.Background()); err != nil {
+				return
+			}
+		}
+	}()
+
+	start := time.Now()
+	if err := p.cmd.Process.Signal(syscall.SIGINT); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-p.done:
+	case <-time.After(3 * time.Second):
+		t.Fatalf("server still runs 3 s after SIGINT, output:\n%s", p.output.String())
+	}
+	t.Logf("server stopped %v after SIGINT", time.Since(start).Round(time.Millisecond))
+	if code := p.wait(t); code != 0 {
+		t.Fatalf("exit code %d, output:\n%s", code, p.output.String())
+	}
+	if out := p.output.String(); !strings.Contains(out, "\nSession stopped. ") {
+		t.Fatalf("no final line, output:\n%s", out)
+	}
+	select {
+	case <-streamEnded:
+	case <-time.After(waitLimit):
+		t.Fatal("event stream still open after the server exited")
+	}
+	deadline := time.Now().Add(waitLimit)
+	for syscall.Kill(shellPID, 0) == nil {
+		if time.Now().After(deadline) {
+			t.Fatalf("shell PID %d still runs after the server exited", shellPID)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func TestServeCancelledStart(t *testing.T) {
+	root := testutil.FakeRepo(t)
+	testutil.FakeKubectl(t, kubectlScript(0))
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // the signal came before the start finished
+
+	var stdout, stderr bytes.Buffer
+	o := serveOptions{repoRoot: root, exam: "1", noOpen: true}
+	if code := serveContext(ctx, func() {}, o, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit code %d, want 0 (stdout %q, stderr %q)", code, stdout.String(), stderr.String())
+	}
+	if stdout.String() != "Start cancelled.\n" || stderr.String() != "" {
+		t.Fatalf("stdout %q, stderr %q, want only \"Start cancelled.\"", stdout.String(), stderr.String())
+	}
+	if _, err := os.Stat(filepath.Join(root, "exam", ".session", "session.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("session.json exists or stat failed: %v", err)
+	}
+}
+
+func TestStoppedText(t *testing.T) {
+	cases := []struct {
+		snap session.Snapshot
+		want string
+	}{
+		{session.Snapshot{Mode: session.ModePractice, Status: session.StatusPaused}, `The clock is paused. Run "./cks-dojo.sh 3 exam" to resume.`},
+		{session.Snapshot{Mode: session.ModeStrict, Status: session.StatusRunning}, "The clock keeps running (strict mode)."},
+		{session.Snapshot{Mode: session.ModePractice, Status: session.StatusEnded}, "The exam has ended."},
+		{session.Snapshot{Mode: session.ModeStrict, Status: session.StatusEnded}, "The exam has ended."},
+	}
+	for _, c := range cases {
+		if got := stoppedText(c.snap, "3"); got != c.want {
+			t.Errorf("stoppedText(%s %s) = %q, want %q", c.snap.Mode, c.snap.Status, got, c.want)
+		}
 	}
 }

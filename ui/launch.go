@@ -153,14 +153,14 @@ func openBrowser(url string) error {
 }
 
 // stoppedText explains the clock after the server stopped.
-func stoppedText(s session.Snapshot) string {
+func stoppedText(s session.Snapshot, examNumber string) string {
 	switch {
 	case s.Status == session.StatusEnded, s.Status == session.StatusScoring:
 		return "The exam has ended."
 	case s.Mode == session.ModeStrict:
 		return "The clock keeps running (strict mode)."
 	}
-	return "The clock is paused. Run the same command to resume."
+	return fmt.Sprintf("The clock is paused. Run \"./cks-dojo.sh %s exam\" to resume.", examNumber)
 }
 
 // console writes to the server terminal. One mutex keeps lines whole when
@@ -192,9 +192,25 @@ func status(repoRoot string, stdout io.Writer) int {
 func serve(o serveOptions, stdout, stderr io.Writer) int {
 	ctx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stopSignals()
+	return serveContext(ctx, stopSignals, o, stdout, stderr)
+}
+
+// serveContext is serve with the signal context. ctx ends on the first
+// signal. stopSignals restores the default signal action, so a second
+// signal during the shutdown ends the process at once.
+func serveContext(ctx context.Context, stopSignals func(), o serveOptions, stdout, stderr io.Writer) int {
 	out := &console{w: stdout}
 	errOut := &console{w: stderr}
+	cancelled := func() int {
+		out.print("Start cancelled.\n")
+		return 0
+	}
+	// fail reports a failed startup step. A step that failed because of a
+	// signal is a cancelled start, not an error.
 	fail := func(format string, args ...any) int {
+		if ctx.Err() != nil {
+			return cancelled()
+		}
 		errOut.print(fmt.Sprintf(format, args...) + "\n")
 		return 1
 	}
@@ -260,6 +276,11 @@ func serve(o serveOptions, stdout, stderr io.Writer) int {
 		return fail("Error: %v", err)
 	}
 
+	// Some steps above go on after a cancelled context (a resume only warns
+	// about a failed probe). Do not start or open the session then.
+	if ctx.Err() != nil {
+		return cancelled()
+	}
 	sess, err := startSession(o, act, ex, session.Options{Dir: dir, Scorer: runner, Logf: out.logf})
 	if err != nil {
 		if errors.Is(err, session.ErrUnreadable) {
@@ -322,6 +343,7 @@ func serve(o serveOptions, stdout, stderr io.Writer) int {
 	code := 0
 	select {
 	case <-ctx.Done():
+		stopSignals()
 	case err := <-serveErr:
 		errOut.print(fmt.Sprintf("Error: HTTP server: %v\n", err))
 		code = 1
@@ -337,7 +359,7 @@ func serve(o serveOptions, stdout, stderr io.Writer) int {
 	terms.Shutdown()
 	sess.Shutdown()
 	unlock()
-	out.print("Session stopped. " + stoppedText(sess.Snapshot()) + "\n")
+	out.print("Session stopped. " + stoppedText(sess.Snapshot(), ex.Number) + "\n")
 	return code
 }
 
