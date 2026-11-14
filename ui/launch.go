@@ -145,11 +145,23 @@ func browserCommand(goos string) (string, error) {
 // openBrowser opens url in the default browser (darwin: open, linux:
 // xdg-open) and returns when the opener exits.
 func openBrowser(url string) error {
-	name, err := browserCommand(runtime.GOOS)
+	cmd, err := openerCommand(url)
 	if err != nil {
 		return err
 	}
-	return exec.Command(name, url).Run()
+	return cmd.Run()
+}
+
+func openerCommand(url string) (*exec.Cmd, error) {
+	name, err := browserCommand(runtime.GOOS)
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.Command(name, url)
+	// Own session: on Linux, xdg-open can start the browser as its child,
+	// and a Ctrl-C in the server terminal must not reach the browser.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	return cmd, nil
 }
 
 // stoppedText explains the clock after the server stopped.
@@ -182,7 +194,13 @@ func (c *console) logf(format string, args ...any) {
 	c.print(time.Now().Format("15:04:05") + " " + fmt.Sprintf(format, args...) + "\n")
 }
 
+// status prints one line for cks-dojo.sh: "locked <pid>" when another
+// process holds the session lock, else the statusLine. It changes no file.
 func status(repoRoot string, stdout io.Writer) int {
+	if pid, held, err := session.Holder(sessionDir(repoRoot)); err == nil && held {
+		_, _ = fmt.Fprintln(stdout, "locked "+pid)
+		return 0
+	}
 	st, err := session.Peek(sessionDir(repoRoot))
 	_, _ = fmt.Fprintln(stdout, statusLine(st, err, session.SystemClock{}.Now()))
 	return 0

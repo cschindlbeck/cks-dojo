@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -194,6 +195,23 @@ func TestBrowserCommand(t *testing.T) {
 	}
 }
 
+// The opener runs in its own session, so a Ctrl-C in the server terminal
+// does not reach a browser that the opener started.
+func TestOpenerCommandOwnSession(t *testing.T) {
+	const target = "http://127.0.0.1:1/?token=x"
+	cmd, err := openerCommand(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name, _ := browserCommand(runtime.GOOS)
+	if len(cmd.Args) != 2 || cmd.Args[0] != name || cmd.Args[1] != target {
+		t.Errorf("args = %q, want [%s %s]", cmd.Args, name, target)
+	}
+	if cmd.SysProcAttr == nil || !cmd.SysProcAttr.Setsid {
+		t.Errorf("SysProcAttr = %+v, want Setsid", cmd.SysProcAttr)
+	}
+}
+
 func TestRunUsageErrors(t *testing.T) {
 	root := t.TempDir()
 	cases := [][]string{
@@ -233,6 +251,54 @@ func TestStatusCommand(t *testing.T) {
 	if stdout.String() != "none\n" {
 		t.Fatalf("status printed %q, want %q", stdout.String(), "none\n")
 	}
+	// status is read-only: it creates no session directory.
+	if _, err := os.Stat(sessionDir(root)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("status created the session dir or stat failed: %v", err)
+	}
+}
+
+// statusOf runs "status" and returns its output.
+func statusOf(t *testing.T, root string) string {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"status", "--repo-root", root}, &stdout, &stderr); code != 0 {
+		t.Fatalf("status exit %d, stderr %q", code, stderr.String())
+	}
+	return stdout.String()
+}
+
+func TestStatusCommandLocked(t *testing.T) {
+	root := t.TempDir()
+	dir := sessionDir(root)
+	release, err := session.Lock(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := statusOf(t, root), fmt.Sprintf("locked %d\n", os.Getpid()); got != want {
+		t.Fatalf("status printed %q, want %q", got, want)
+	}
+	// A lock file without a PID gives "unknown".
+	if err := os.Truncate(filepath.Join(dir, "lock"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if got := statusOf(t, root); got != "locked unknown\n" {
+		t.Fatalf("status printed %q, want %q", got, "locked unknown\n")
+	}
+	// status released its try at once: the holder still has the lock.
+	if _, err := session.Lock(dir); !errors.Is(err, session.ErrLocked) {
+		t.Fatalf("Lock after status: %v, want ErrLocked", err)
+	}
+
+	release()
+	if got := statusOf(t, root); got != "none\n" {
+		t.Fatalf("after release: status printed %q, want %q", got, "none\n")
+	}
+	// The free lock does not stay taken by status.
+	again, err := session.Lock(dir)
+	if err != nil {
+		t.Fatalf("Lock after status on a free lock: %v", err)
+	}
+	again()
 }
 
 // End-to-end tests. They run the built binary with a fake repo root and a
@@ -521,6 +587,13 @@ func TestServeSecondInstance(t *testing.T) {
 	want := fmt.Sprintf("Another cks-dojo-ui process (PID %d) uses this session.", first.cmd.Process.Pid)
 	if out := second.output.String(); !strings.Contains(out, want) {
 		t.Fatalf("second: output lacks %q:\n%s", want, out)
+	}
+
+	// status names the server that holds the session.
+	status := startBin(t, "status", "--repo-root", root)
+	wantStatus := fmt.Sprintf("locked %d\n", first.cmd.Process.Pid)
+	if code := status.wait(t); code != 0 || status.output.String() != wantStatus {
+		t.Fatalf("status: exit %d, output %q, want %q", code, status.output.String(), wantStatus)
 	}
 	first.stop(t)
 }

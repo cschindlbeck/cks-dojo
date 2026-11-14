@@ -216,6 +216,11 @@ start_exam() {
 	read -r state rest < <("$REPO_ROOT/bin/cks-dojo-ui" status --repo-root "$REPO_ROOT") || true
 	case "$state" in
 	none) ;;
+	locked)
+		echo -e "${RED}An exam session is running in another terminal (PID $rest). Stop it there with Ctrl-C first.${NC}"
+		pause
+		return 0
+		;;
 	active | ended | unreadable)
 		case "$state" in
 		active)
@@ -273,6 +278,12 @@ start_exam() {
 		;;
 	esac
 
+	# All questions come before the first action. IN_ACTION is still false
+	# here (a resume prompt runs no action), so Ctrl-C at a question ends the
+	# TUI as at the main menu.
+	if confirm "Strict mode (no pause, result hidden until you ask)?"; then
+		strict="--strict"
+	fi
 	files="$(count_answer_files)"
 	if [ "$files" -gt 0 ] && confirm "Found $files answer file(s) from a previous attempt in exam/course/. Delete them?"; then
 		run_action "$SELECTED_NUM" setup --reset
@@ -282,10 +293,6 @@ start_exam() {
 	if [ "$ACTION_RC" -ne 0 ]; then
 		pause
 		return 0
-	fi
-	echo
-	if confirm "Strict mode (no pause, result hidden until you ask)?"; then
-		strict="--strict"
 	fi
 	echo -e "\nAnswers go to exam/course/<question-number>/ in the repo root."
 	run_action "$SELECTED_NUM" exam --new ${strict:+"$strict"}

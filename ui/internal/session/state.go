@@ -203,12 +203,7 @@ func Lock(dir string) (unlock func(), err error) {
 		return nil, err
 	}
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		holder := "unknown"
-		if raw, rerr := os.ReadFile(path); rerr == nil {
-			if p := strings.TrimSpace(string(raw)); p != "" {
-				holder = p
-			}
-		}
+		holder := lockPID(path)
 		_ = f.Close()
 		if errors.Is(err, syscall.EWOULDBLOCK) {
 			return nil, fmt.Errorf("%w (pid %s)", ErrLocked, holder)
@@ -228,4 +223,38 @@ func Lock(dir string) (unlock func(), err error) {
 		return nil, err
 	}
 	return release, nil
+}
+
+// Holder reports whether another process holds the lock of Lock, and its PID
+// ("unknown" when the lock file holds none). It tries the lock without
+// blocking and releases it at once. It never creates or changes a file, so
+// a missing lock file means no holder.
+func Holder(dir string) (pid string, held bool, err error) {
+	path := filepath.Join(dir, lockFileName)
+	f, err := os.Open(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	defer func() { _ = f.Close() }()
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return lockPID(path), true, nil
+		}
+		return "", false, err
+	}
+	_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+	return "", false, nil
+}
+
+// lockPID returns the PID in the lock file, or "unknown".
+func lockPID(path string) string {
+	if raw, err := os.ReadFile(path); err == nil {
+		if p := strings.TrimSpace(string(raw)); p != "" {
+			return p
+		}
+	}
+	return "unknown"
 }

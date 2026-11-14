@@ -125,10 +125,20 @@ server drops terminal input while the session is paused.
 
 1. Select the exam (existing behavior).
 2. Look for an existing session in `exam/.session/` (see "Existing session").
-   A resume skips steps 3 and 4.
-3. Ask to delete old answer files and run setup (existing behavior).
-4. Ask for the mode: practice or strict.
+   If another server holds the session, show its PID and go back to the
+   menu. A resume skips steps 3 and 4.
+3. Ask for the mode: practice or strict.
+4. Ask to delete old answer files and run setup (existing behavior). If setup
+   fails, go back to the menu.
 5. Run `./cks-dojo.sh <n> exam` with the selected options.
+
+Every question comes before the first action, so Ctrl-C at a question ends
+the TUI as at the main menu.
+
+The TUI reads the session with `cks-dojo-ui status --repo-root <dir>`. It
+prints one line and changes no file: `none`, `active <n> <mode> <minutes>`,
+`ended <n>`, `unreadable <path>`, or `locked <pid>` when another process holds
+the session lock (`<pid>` is `unknown` when the lock file holds none).
 
 ### New CLI action
 
@@ -173,7 +183,7 @@ Only one session exists at a time, because there is one cluster and one
 | Ended session | Ask: view result, new, back | Shows the result. `--new` discards. |
 | Session of another exam number | Same as above, the prompt names the other exam | Error that names the other exam, unless `--new` |
 | Session file unreadable or wrong version | Error with the file path. No automatic delete. `--new` discards. | Same |
-| Another server process holds the session lock | Error with the PID. Exit. | Same |
+| Another server process holds the session lock | Error with the PID before any setup. Back to the menu. | Error with the PID. Exit. |
 
 A resume never runs setup and never deletes answer files.
 
