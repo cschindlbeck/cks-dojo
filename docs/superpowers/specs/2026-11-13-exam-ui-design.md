@@ -418,7 +418,7 @@ OS. `--port` sets a fixed one.
 | `POST /api/pause`, `POST /api/resume` | Practice only. Strict answers 409. |
 | `POST /api/end` | End the exam and start scoring. Idempotent. |
 | `POST /api/reveal` | Strict: make the result visible |
-| `POST /api/score/retry` | Only after a failed scoring |
+| `POST /api/score/retry` | Only after a failed scoring. In strict mode only after `reveal` (409 before). |
 | `POST /api/terminals`, `DELETE /api/terminals/{id}` | Open or close a terminal |
 | `GET /ws/term/{id}` | WebSocket: binary frames for terminal data, JSON text frames for resize |
 
