@@ -3,6 +3,7 @@
 // scripts loaded before this module (globals Terminal and FitAddon).
 
 import { del, post } from "./api.js";
+import { shouldForwardInput } from "./logic.js";
 import { store } from "./main.js";
 
 const MAX_TERMINALS = 6; // the server limit
@@ -56,6 +57,8 @@ class TerminalView {
 		this.id = id;
 		this.socket = null;
 		this.awaitingReplay = false;
+		this.replaying = false; // xterm.js still parses the last replay
+		this.replayCount = 0;
 		this.retryTimer = 0;
 		this.retryDelay = RETRY_FIRST_MS;
 		this.disposed = false;
@@ -135,6 +138,8 @@ class TerminalView {
 			if (this.awaitingReplay) {
 				this.awaitingReplay = false;
 				this.term.reset();
+				this.writeReplay(new Uint8Array(ev.data));
+				return;
 			}
 			this.term.write(new Uint8Array(ev.data));
 		});
@@ -149,14 +154,37 @@ class TerminalView {
 		});
 	}
 
+	// writeReplay writes the scrollback replay. The write is asynchronous:
+	// replaying stays true until xterm.js has parsed the replay, so the
+	// answers to the terminal queries in it are dropped (see sendInput).
+	// Write callbacks run in order; only the callback of the newest replay
+	// ends the replaying state.
+	writeReplay(bytes) {
+		const replay = ++this.replayCount;
+		this.replaying = true;
+		this.term.write(bytes, () => {
+			if (replay === this.replayCount) {
+				this.replaying = false;
+			}
+		});
+	}
+
 	isOpen() {
 		return this.socket !== null && this.socket.readyState === WebSocket.OPEN;
 	}
 
 	// sendInput drops input while the socket is down. The server drops it
-	// as well while input is blocked (pause, scoring).
+	// as well while input is blocked (pause, scoring). It also drops what
+	// xterm.js sends while it parses a replay or while the page is hidden:
+	// these are answers to terminal queries, not keystrokes, and the shell
+	// would get them as input. Limitation: two visible windows on the same
+	// terminal both answer live queries, so the shell gets each answer twice.
 	sendInput(bytes) {
-		if (this.isOpen()) {
+		const forward = shouldForwardInput({
+			replaying: this.replaying,
+			hidden: document.hidden,
+		});
+		if (forward && this.isOpen()) {
 			this.socket.send(bytes);
 		}
 	}

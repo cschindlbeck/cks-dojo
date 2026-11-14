@@ -116,15 +116,19 @@ export function bindMenu(button, popup, onOpen) {
 	return { close };
 }
 
-// Pause and the pause overlay. The overlay covers both panels; the
+// Pause and the pause overlay. The opaque overlay covers both panels; the
 // workspace is inert meanwhile, so neither keyboard nor screen reader
-// reaches the question or the terminal.
+// reaches the question or the terminal. The question panel is hidden as
+// well, so the question stays out of view even if the overlay is not opaque.
 
 function initPause() {
 	const pauseButton = byId("pause-button");
 	const overlay = byId("pause-overlay");
 	const resumeButton = byId("resume-button");
 	const workspace = byId("workspace");
+	const questionPanel = byId("question-panel");
+	const scroller = questionPanel.parentElement; // the scrolling left panel
+	let pausedScrollTop = 0;
 
 	pauseButton.addEventListener("click", async () => {
 		pauseButton.disabled = true;
@@ -158,6 +162,13 @@ function initPause() {
 		const resumeHadFocus = document.activeElement === resumeButton;
 		overlay.hidden = !paused;
 		workspace.inert = paused;
+		if (paused) {
+			pausedScrollTop = scroller.scrollTop;
+		}
+		questionPanel.hidden = paused;
+		if (!paused) {
+			scroller.scrollTop = pausedScrollTop; // hiding reset it to 0
+		}
 		if (paused) {
 			resumeButton.focus();
 		} else if (resumeHadFocus && !pauseButton.hidden) {

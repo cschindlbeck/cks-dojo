@@ -504,6 +504,41 @@ func TestScoringFailedAndRetry(t *testing.T) {
 	}
 }
 
+// The answer of RetryScoring must not tell a strict client before the
+// reveal whether the scoring failed.
+func TestRetryRefusedBeforeRevealInStrict(t *testing.T) {
+	e := newEnv(t)
+	e.scorer.Set(failedResult())
+	m := e.create(t, ModeStrict)
+	if err := m.End(EndUser); err != nil {
+		t.Fatal(err)
+	}
+	m.Wait()
+
+	if err := m.RetryScoring(); !errors.Is(err, ErrBadState) {
+		t.Errorf("RetryScoring before the reveal = %v, want ErrBadState", err)
+	}
+	m.Wait()
+	if c := e.scorer.Calls(); c != 1 {
+		t.Errorf("scorer calls = %d, want 1", c)
+	}
+	if d := e.disk(t); d.Status != StatusEnded || d.Result == nil || d.Result.OK || d.ResultRevealed {
+		t.Errorf("disk after refused retry: status %s result %+v revealed %v", d.Status, d.Result, d.ResultRevealed)
+	}
+
+	if err := m.Reveal(); err != nil {
+		t.Fatal(err)
+	}
+	e.scorer.Set(okResult())
+	if err := m.RetryScoring(); err != nil {
+		t.Fatalf("RetryScoring after the reveal = %v", err)
+	}
+	m.Wait()
+	if s := m.Snapshot(); s.Status != StatusEnded || s.Result == nil || !s.Result.OK {
+		t.Errorf("after retry: status %s result %+v", s.Status, s.Result)
+	}
+}
+
 func TestStrictHidesResult(t *testing.T) {
 	e := newEnv(t)
 	m := e.create(t, ModeStrict)

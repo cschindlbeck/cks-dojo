@@ -13,6 +13,7 @@ import {
 	questionMeta,
 	remainingNow,
 	resultView,
+	shouldForwardInput,
 	timerFraction,
 	timerLevel,
 	timerText,
@@ -251,5 +252,20 @@ describe("resultView", () => {
 			"failed",
 		);
 		assert.equal(resultView({ ...strict, status: "scoring" }), "scoring");
+	});
+});
+
+describe("shouldForwardInput", () => {
+	test("forwards input of a visible page after the replay", () => {
+		assert.equal(shouldForwardInput({ replaying: false, hidden: false }), true);
+	});
+
+	test("drops the answers that xterm.js gives while it parses a replay", () => {
+		assert.equal(shouldForwardInput({ replaying: true, hidden: false }), false);
+	});
+
+	test("drops input of a hidden page", () => {
+		assert.equal(shouldForwardInput({ replaying: false, hidden: true }), false);
+		assert.equal(shouldForwardInput({ replaying: true, hidden: true }), false);
 	});
 });

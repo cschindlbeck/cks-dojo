@@ -307,11 +307,16 @@ func (m *Manager) Reveal() error {
 	return nil
 }
 
-// RetryScoring runs the scoring again after a failed run.
+// RetryScoring runs the scoring again after a failed run. In strict mode it
+// works only after the reveal: its answer would tell before the reveal
+// whether the scoring failed.
 func (m *Manager) RetryScoring() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed || m.st.Status != StatusEnded || m.st.Result == nil || m.st.Result.OK {
+		return ErrBadState
+	}
+	if m.st.Mode == ModeStrict && !m.st.ResultRevealed {
 		return ErrBadState
 	}
 	next := m.st

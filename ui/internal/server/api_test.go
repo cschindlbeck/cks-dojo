@@ -574,6 +574,14 @@ func TestRetryOnlyAfterFailure(t *testing.T) {
 	errorText(t, e.mustDo(t, 409, "POST", "/api/score/retry", `{}`))
 }
 
+func TestRetryRefusedBeforeRevealInStrict(t *testing.T) {
+	e := newEnv(t, envOpts{mode: session.ModeStrict})
+	e.scorer.set(failedResult())
+	e.mustDo(t, 200, "POST", "/api/end", `{}`)
+	e.sess.Wait()
+	errorText(t, e.mustDo(t, 409, "POST", "/api/score/retry", `{}`))
+}
+
 func TestEventsStream(t *testing.T) {
 	e := newEnv(t, envOpts{})
 	ev := e.openEvents(t)

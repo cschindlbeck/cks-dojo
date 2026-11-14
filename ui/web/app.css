@@ -41,7 +41,7 @@
 	--color-fail: #b3261e;
 	--color-flagged: #c05a00;
 	--color-code-bg: #f3f4f6;
-	--color-overlay: rgba(23, 31, 46, 0.92);
+	--color-overlay: #171f2e; /* opaque: the question must not show through */
 	--color-notice-bg: #fff4d6;
 	--color-notice-border: #d9a520;
 	--color-menu-hover-bg: #eef2fa;
@@ -470,6 +470,14 @@ body.is-resizing {
 	left: auto;
 }
 
+/* The task dropdown takes the width of its longest entry, so each entry
+   fits on one line where the window allows it. */
+.menu-popup-tasks {
+	width: max-content;
+	min-width: min(22rem, calc(100vw - 32px));
+	max-width: min(40rem, calc(100vw - 32px));
+}
+
 .menu-list {
 	margin: 0;
 	padding: 0;
@@ -640,6 +648,11 @@ a.menu-item {
 	text-align: left;
 }
 
+/* The metadata tables of questions.md have an empty header row. */
+.question-body thead:not(:has(th:not(:empty))) {
+	display: none;
+}
+
 .flag {
 	display: flex;
 	align-items: center;
@@ -753,7 +766,8 @@ a.menu-item {
 	color: var(--color-fail);
 }
 
-/* Pause overlay: covers both panels, not the top bar. */
+/* Pause overlay: covers both panels, not the top bar. The background is
+   opaque, so neither panel is readable during a pause. */
 
 .pause-overlay {
 	position: fixed;

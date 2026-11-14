@@ -1,5 +1,6 @@
 // Pure UI logic without DOM access: timer text and bar, time alerts, the
-// lists of the end dialog, question navigation and the result view choice.
+// lists of the end dialog, question navigation, the result view choice and
+// the terminal input filter.
 // Tests: ui/web/jstest/logic.test.js (make test-js).
 
 const MINUTE_MS = 60000;
@@ -132,4 +133,13 @@ export function resultView(state) {
 		return "scoring";
 	}
 	return state.result.ok ? "result" : "failed";
+}
+
+// shouldForwardInput decides whether terminal output of xterm.js (onData,
+// onBinary) goes to the shell. While xterm.js parses a scrollback replay,
+// it answers the terminal queries in it (device attributes, colors) again;
+// such answers must not reach the shell. A hidden page cannot get
+// keystrokes, so all its output is such an answer.
+export function shouldForwardInput({ replaying, hidden }) {
+	return !replaying && !hidden;
 }

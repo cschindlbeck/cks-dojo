@@ -179,6 +179,8 @@ real exam. The timer text matches. The bar look comes from screenshots.
 - A background job that ignores SIGHUP survives a closed terminal tab or a
   server stop.
 - The exam UI is for a personal machine only (see "Security" above).
+- Two visible browser windows on the same terminal both answer terminal
+  queries, so the shell gets each answer twice.
 
 ## Development
 
