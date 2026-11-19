@@ -12,3 +12,7 @@ exam/course/
 .claude/.headroom_wrap_*
 bin/
 exam/.session/
+
+# Local tooling output, not committed: superpowers specs and plans, graft search config.
+docs/superpowers/
+.ignore

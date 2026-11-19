@@ -61,7 +61,9 @@ Only one session exists at a time. Its state lives in `exam/.session/`
 session and shows the result of an ended session. A resume never runs setup and
 never deletes answer files. `--strict` and `--duration` apply only to a new
 session. A session of another exam number needs `--new`. If you resume a strict
-session after its deadline, the exam ends and gets scored at once.
+session after its deadline, the exam ends and gets scored at once. While a
+server runs in one terminal, a second start (TUI or CLI) stops with the PID of
+that server and runs no setup.
 
 Want a clean cluster? `./cks-dojo.sh 1 recreate` deletes the `cks-dojo`
 minikube profile, creates it again, and runs `setup --reset`. It asks for
@@ -154,20 +156,20 @@ Source: https://docs.linuxfoundation.org/tc-docs/certification (checked
 2026-11-13). "Confirmed" means the Linux Foundation docs say it. The other rows
 come from screenshots or are unknown.
 
-| Topic                  | Real exam                                                                    | Status                      | cks-dojo                                         |
-| ---------------------- | ---------------------------------------------------------------------------- | --------------------------- | ------------------------------------------------ |
-| Tasks                  | 15 to 20                                                                     | Confirmed                   | 11                                               |
-| Pass score             | 67%                                                                          | Confirmed                   | `exam.conf` says 66%                             |
-| Points per task        | Unknown                                                                      | Not confirmed               | Shown, from `questions.md`                       |
-| Navigation             | Task dropdown, next arrow, "Flag this to return to later", "I am satisfied, next" | Screenshots only       | Dropdown, Previous, Next, flag                   |
-| Previous button        | Unknown                                                                      | Not confirmed               | Yes                                              |
-| Notepad                | Unknown                                                                      | Not confirmed               | No                                               |
-| Clusters               | One SSH host per task, back to `base` after each task. No `kubectl config use-context` | Confirmed         | One cluster and one shell host, not modeled      |
-| Result                 | Email within 24 hours, no result per task                                    | Confirmed                   | Practice shows it at once. Strict hides it until you ask |
-| Shell tools            | `k` alias, bash completion, `yq`, `curl`, `wget`, `man`                      | Confirmed                   | `k` alias and completion                         |
-| vim, nano, tmux, jq    | Unknown                                                                      | Not confirmed               | vim and nano expected on your host               |
-| Several terminals      | Terminal has a "Tabs" menu                                                   | Screenshots only            | Terminal tabs                                    |
-| Copy and paste         | Ctrl+Shift+C, Ctrl+Shift+V. Ctrl+W closes things                             | Confirmed                   | Copy and paste keys. Close warning               |
+| Topic               | Real exam                                                                              | Status           | cks-dojo                                                 |
+| ------------------- | -------------------------------------------------------------------------------------- | ---------------- | -------------------------------------------------------- |
+| Tasks               | 15 to 20                                                                               | Confirmed        | 11                                                       |
+| Pass score          | 67%                                                                                    | Confirmed        | `exam.conf` says 66%                                     |
+| Points per task     | Unknown                                                                                | Not confirmed    | Shown, from `questions.md`                               |
+| Navigation          | Task dropdown, next arrow, "Flag this to return to later", "I am satisfied, next"      | Screenshots only | Dropdown, Previous, Next, flag                           |
+| Previous button     | Unknown                                                                                | Not confirmed    | Yes                                                      |
+| Notepad             | Unknown                                                                                | Not confirmed    | No                                                       |
+| Clusters            | One SSH host per task, back to `base` after each task. No `kubectl config use-context` | Confirmed        | One cluster and one shell host, not modeled              |
+| Result              | Email within 24 hours, no result per task                                              | Confirmed        | Practice shows it at once. Strict hides it until you ask |
+| Shell tools         | `k` alias, bash completion, `yq`, `curl`, `wget`, `man`                                | Confirmed        | `k` alias and completion                                 |
+| vim, nano, tmux, jq | Unknown                                                                                | Not confirmed    | vim and nano expected on your host                       |
+| Several terminals   | Terminal has a "Tabs" menu                                                             | Screenshots only | Terminal tabs                                            |
+| Copy and paste      | Ctrl+Shift+C, Ctrl+Shift+V. Ctrl+W closes things                                       | Confirmed        | Copy and paste keys. Close warning                       |
 
 Duration (2 hours), the task panel on the left and the allowed docs match the
 real exam. The timer text matches. The bar look comes from screenshots.
@@ -179,6 +181,8 @@ real exam. The timer text matches. The bar look comes from screenshots.
   Vulnerabilities, Supply Chain Security, Monitoring/Logging/Runtime Security).
   92 points total, ~66% (61 points) to pass.
 - `scripts/lib/common.sh` - shared print/scoring helpers used by every exam.
+- `ui/` - source of the exam UI: a Go server with the embedded frontend in
+  `ui/web/`. The build output goes to `bin/` (git-ignored).
 
 ## Known limitations (v1)
 
@@ -209,3 +213,49 @@ Node for `npx` Biome. The JS tests need Node 22.7 or later.
 The frontend has no build step and uses no CDN. xterm.js is vendored through
 `scripts/vendor-xterm.sh`. Versions and checksums are in
 `ui/web/vendor/xterm/VERSIONS`.
+
+### Manual checks
+
+`make test` covers the question parser, the session state and clock, the end
+flow, scoring, and the token, Host and Origin checks. The steps below cover
+what needs a real browser, a real terminal and the running `cks-dojo` cluster.
+Run them after a change to the UI or to `cks-dojo.sh`.
+
+1. **Start.** Run `./cks-dojo.sh`, option 1, practice mode. Setup runs, the
+   browser opens, and the terminal shows the URL, the mode and the remaining
+   time.
+2. **Questions.** The metadata table and the code blocks render. Previous,
+   Next and the task dropdown work. Flag a question: the dropdown shows the
+   flag, the visited marks and the current question.
+3. **Exam shell.** `pwd` shows the repo root. `k config get-contexts` shows
+   only `cks-dojo`. `k get po<Tab>` completes (needs bash-completion v2).
+   `vim` opens and closes cleanly. `+` opens a second terminal with its own
+   shell.
+4. **Copy and paste.** Ctrl+Shift+C copies a selection, Ctrl+Shift+V pastes.
+5. **Restore.** After `vim` ran, open the same URL in a new tab. The question,
+   flags, timer and terminals are the same, the scrollback shows once, and the
+   prompt has no stray characters.
+6. **Pause.** Pause hides the questions and the terminal. Resume shows them
+   again, and the clock did not move.
+7. **End.** "End exam" names the flagged and the never visited questions.
+   After confirmation, the result shows points per question and PASS or FAIL.
+8. **Stop and resume.** Ctrl-C in the server terminal prints "Session
+   stopped." Start again with `./cks-dojo.sh 1 exam`: a practice clock did not
+   move while the server was stopped.
+9. **Strict mode.** `./cks-dojo.sh 1 exam --new --strict --duration 3`. There
+   is no Pause button. Stop the server for a minute and start it again with
+   `./cks-dojo.sh 1 exam`: the clock ran on. At zero
+   the exam ends by itself and shows "Exam submitted". Terminal input is
+   blocked until "Show result".
+10. **Lost connection.** With the page open, stop the server. The top bar
+    shows "Connection to the exam server lost" and the timer stops. After a
+    new start, open the new URL (the token changes at each start).
+11. **Cluster down.** `minikube stop -p cks-dojo`, then end an exam: the
+    result is "Scoring failed: cluster not reachable". Start the cluster and
+    click "Retry scoring".
+12. **Second start.** With a server running, choose option 1 in a second
+    terminal: it shows the PID of the running server and runs no setup.
+13. **Your kubeconfig.** In a normal terminal, `kubectl config
+    current-context` is the same as before the exam.
+
+Steps 4 and 10, and a browser run on Linux, have not been checked yet.
