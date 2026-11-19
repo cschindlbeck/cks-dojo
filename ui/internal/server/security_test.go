@@ -64,14 +64,21 @@ func TestTokenExchange(t *testing.T) {
 }
 
 func TestWrongToken(t *testing.T) {
+	// A wrong or old token gets the same hint as a missing cookie.
 	rec := serve(newReq("GET", "/?token=nope", ""))
 	if rec.Code != 403 || len(rec.Result().Cookies()) != 0 {
 		t.Fatalf("code = %d", rec.Code)
 	}
-	// A valid cookie does not rescue a wrong token.
+	if !strings.Contains(rec.Body.String(), "Open the URL that cks-dojo printed in the terminal.") {
+		t.Errorf("body = %q", rec.Body.String())
+	}
+	// A valid cookie does not rescue a wrong token, and gets no new cookie.
 	rec = serve(withCookie(newReq("GET", "/?token=nope", "")))
 	if rec.Code != 403 {
 		t.Fatalf("code with cookie = %d", rec.Code)
+	}
+	if sc := rec.Header().Values("Set-Cookie"); len(sc) != 0 {
+		t.Fatalf("Set-Cookie with cookie = %q, want none", sc)
 	}
 }
 
@@ -102,7 +109,10 @@ func TestCookieGrantsAccess(t *testing.T) {
 }
 
 func TestBadHost(t *testing.T) {
-	for _, host := range []string{"localhost:4321", "evil.example:4321", "127.0.0.1:4322", ""} {
+	for _, host := range []string{
+		"localhost:4321", "evil.example:4321", "127.0.0.1:4322", "",
+		"127.0.0.1.:4321", "[::1]:4321", "127.0.0.1", "LOCALHOST:4321",
+	} {
 		r := withCookie(newReq("GET", "/", ""))
 		r.Host = host
 		if rec := serve(r); rec.Code != 403 {
@@ -161,6 +171,15 @@ func TestOriginOnWebSocketUpgrade(t *testing.T) {
 			t.Errorf("origin %q: code = %d", origin, rec.Code)
 		}
 	}
+	// HEAD and a token list in Upgrade count as an upgrade too.
+	for _, m := range []string{"GET", "HEAD"} {
+		r := withCookie(newReq(m, "/ws", ""))
+		r.Header.Set("Connection", "Upgrade")
+		r.Header.Set("Upgrade", "h2c, websocket")
+		if rec := serve(r); rec.Code != 403 {
+			t.Errorf("%s with Upgrade: h2c, websocket, no origin: code = %d", m, rec.Code)
+		}
+	}
 	r := withCookie(newReq("GET", "/ws", ""))
 	r.Header.Set("Upgrade", "websocket")
 	r.Header.Set("Origin", goodOrigin)
@@ -212,6 +231,14 @@ func TestContentType(t *testing.T) {
 		if rec := serve(r); rec.Code != c.want {
 			t.Errorf("%s %q body %q: code = %d, want %d", c.method, c.ct, c.body, rec.Code, c.want)
 		}
+	}
+	// A chunked body has no known length (ContentLength -1). It is checked too.
+	r := withCookie(newReq("POST", "/api/x", "x"))
+	r.ContentLength = -1
+	r.Header.Set("Origin", goodOrigin)
+	r.Header.Set("Content-Type", "text/plain")
+	if rec := serve(r); rec.Code != 415 {
+		t.Errorf("chunked text/plain: code = %d, want 415", rec.Code)
 	}
 }
 
@@ -296,19 +323,21 @@ func TestBadHostHasHeaders(t *testing.T) {
 }
 
 func TestNextNotReachedOnFailure(t *testing.T) {
-	called := false
-	h := secure(testToken, testPort, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called = true }))
-	for _, r := range allCases() {
-		// Two cases are valid requests and must reach next: a GET with the
-		// cookie, and an OPTIONS with cookie and good Origin.
-		if r.Header.Get("Cookie") != "" && r.Host == goodHost &&
-			(r.Method == "GET" || r.Header.Get("Origin") == goodOrigin) {
-			continue
+	// Indexes into allCases of the two valid requests that must reach next:
+	// a GET with the cookie, and an OPTIONS with cookie and good Origin.
+	// Case 5 (text/plain POST, answered 415) must not.
+	valid := map[int]bool{3: true, 7: true}
+	for i, r := range allCases() {
+		called := false
+		h := secure(testToken, testPort, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called = true }))
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, r)
+		if called != valid[i] {
+			t.Errorf("case %d (%s %s, code %d): next reached = %v, want %v", i, r.Method, r.URL, rec.Code, called, valid[i])
 		}
-		h.ServeHTTP(httptest.NewRecorder(), r)
-	}
-	if called {
-		t.Fatal("next reached by a failing request")
+		if i == 5 && rec.Code != http.StatusUnsupportedMediaType {
+			t.Errorf("case 5: code = %d, want 415", rec.Code)
+		}
 	}
 }
 

@@ -222,3 +222,37 @@ func TestLockExclusive(t *testing.T) {
 	}
 	unlock2()
 }
+
+// save and Lock tighten an existing session dir with a looser mode.
+func TestDirModeTightened(t *testing.T) {
+	for name, act := range map[string]func(dir string) error{
+		"save": func(dir string) error { return save(dir, validState()) },
+		"Lock": func(dir string) error {
+			unlock, err := Lock(dir)
+			if err == nil {
+				unlock()
+			}
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), ".session")
+			if err := os.Mkdir(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(dir, 0o755); err != nil { //nolint:gosec // G302: the looser dir mode under test
+				t.Fatal(err)
+			}
+			if err := act(dir); err != nil {
+				t.Fatal(err)
+			}
+			fi, err := os.Stat(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if fi.Mode().Perm() != 0o700 {
+				t.Errorf("dir mode = %o, want 700", fi.Mode().Perm())
+			}
+		})
+	}
+}

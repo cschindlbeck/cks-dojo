@@ -9,7 +9,7 @@ import { initQuestions } from "./questions.js";
 import { initResult } from "./result.js";
 import { initSplitter } from "./splitter.js";
 import { initTerminals, stopTerminals } from "./terminals.js";
-import { initTimer } from "./timer.js";
+import { initTimer, setTimerConnected } from "./timer.js";
 
 const NOT_CONNECTED =
 	"This page is not connected to a running exam session. Open the URL that cks-dojo printed in the terminal.";
@@ -65,10 +65,18 @@ async function getJSON(path) {
 let eventSource = null;
 let stopped = false;
 
+// setConnected shows or hides the lost-connection notice in the top bar
+// and stops or starts the local countdown.
+function setConnected(connected) {
+	document.getElementById("connection-notice").hidden = connected;
+	setTimerConnected(connected);
+}
+
 // openEventStream applies each state event to the store. The browser
 // reconnects by itself after a network error. It gives up only after an
 // answer that is not an event stream, for example a 403 after the server
-// restarted with a new token. Then reopenEventStream decides.
+// restarted with a new token. Then reopenEventStream decides. From an error
+// until the next state event, the page shows that the connection is lost.
 function openEventStream() {
 	const source = new EventSource("/api/events");
 	eventSource = source;
@@ -80,10 +88,15 @@ function openEventStream() {
 			console.error("Invalid state event:", err);
 			return;
 		}
+		setConnected(true);
 		store.setState(state);
 	});
 	source.addEventListener("error", () => {
-		if (source.readyState === EventSource.CLOSED && !stopped) {
+		if (stopped) {
+			return;
+		}
+		setConnected(false);
+		if (source.readyState === EventSource.CLOSED) {
 			setTimeout(reopenEventStream, STREAM_RETRY_MS);
 		}
 	});

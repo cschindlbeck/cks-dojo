@@ -103,7 +103,7 @@ func save(dir string, s State) error {
 	if err := validate(s); err != nil {
 		return fmt.Errorf("refuse to save invalid session state: %w", err)
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := makeDir(dir); err != nil {
 		return err
 	}
 	if s.Visited == nil {
@@ -144,6 +144,15 @@ func save(dir string, s State) error {
 		return err
 	}
 	return nil
+}
+
+// makeDir creates dir with mode 0700 and tightens an existing dir with a
+// looser mode.
+func makeDir(dir string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	return os.Chmod(dir, 0o700) //nolint:gosec // G302: a directory needs the x bit
 }
 
 // validate checks the invariants of a state read from disk.
@@ -194,7 +203,7 @@ func validate(s State) error {
 // The lock file stays on disk after unlock, so lock holders never race on
 // a deleted file.
 func Lock(dir string) (unlock func(), err error) {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := makeDir(dir); err != nil {
 		return nil, err
 	}
 	path := filepath.Join(dir, lockFileName)

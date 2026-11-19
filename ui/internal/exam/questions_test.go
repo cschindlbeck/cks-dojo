@@ -151,3 +151,25 @@ func TestParseMalformedHeading(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Only a line that starts like a question heading with a number is a
+// malformed heading. Headings such as "## Questions overview" are body text.
+func TestParseQuestionLikeHeadings(t *testing.T) {
+	for _, line := range []string{"## Questions overview", "## Question notes", "## Question"} {
+		md := "## Question 1 | A | 2 points\n\n" + line + "\n\nmore\n"
+		qs, err := ParseQuestions([]byte(md))
+		if err != nil {
+			t.Errorf("%q: %v", line, err)
+			continue
+		}
+		if len(qs) != 1 || !strings.Contains(qs[0].HTML, strings.TrimPrefix(line, "## ")) {
+			t.Errorf("%q: questions %+v, want one question with the line in its body", line, qs)
+		}
+	}
+	for _, line := range []string{"## Question 2", "## Question 2 | B", "## Question 2 | B | x points", "## Question 12: B"} {
+		md := "## Question 1 | A | 2 points\n\n" + line + "\n"
+		if _, err := ParseQuestions([]byte(md)); err == nil || !strings.Contains(err.Error(), "malformed question heading") {
+			t.Errorf("%q: err = %v, want a malformed heading error", line, err)
+		}
+	}
+}

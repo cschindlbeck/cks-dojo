@@ -164,6 +164,17 @@ func openerCommand(url string) (*exec.Cmd, error) {
 	return cmd, nil
 }
 
+// bannerTimeLine is the line of the start banner about the clock.
+func bannerTimeLine(s session.Snapshot) string {
+	switch s.Status {
+	case session.StatusEnded, session.StatusScoring:
+		return "  Status:    ended\n"
+	case session.StatusPaused:
+		return fmt.Sprintf("  Remaining: %d minutes (paused)\n", ceilMinutes(s.RemainingMS))
+	}
+	return fmt.Sprintf("  Remaining: %d minutes\n", ceilMinutes(s.RemainingMS))
+}
+
 // stoppedText explains the clock after the server stopped.
 func stoppedText(s session.Snapshot, examNumber string) string {
 	switch {
@@ -206,9 +217,10 @@ func status(repoRoot string, stdout io.Writer) int {
 	return 0
 }
 
-// serve runs the exam session until SIGINT or SIGTERM.
+// serve runs the exam session until SIGINT, SIGTERM or SIGHUP (a closed
+// terminal window).
 func serve(o serveOptions, stdout, stderr io.Writer) int {
-	ctx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stopSignals()
 	return serveContext(ctx, stopSignals, o, stdout, stderr)
 }
@@ -329,10 +341,10 @@ func serveContext(ctx context.Context, stopSignals func(), o serveOptions, stdou
 	out.print(fmt.Sprintf("CKS Dojo exam session\n"+
 		"  Exam:      %s\n"+
 		"  Mode:      %s\n"+
-		"  Remaining: %d minutes\n"+
+		"%s"+
 		"  URL:       %s\n"+
 		"Press Ctrl-C to stop the session.\n",
-		ex.Config.Name, snap.Mode, ceilMinutes(snap.RemainingMS), url))
+		ex.Config.Name, snap.Mode, bannerTimeLine(snap), url))
 
 	if !o.noOpen {
 		go func() {
@@ -374,8 +386,10 @@ func serveContext(ctx context.Context, stopSignals func(), o serveOptions, stdou
 	_ = srv.Shutdown(shutdownCtx)
 	cancelShutdown()
 	_ = srv.Close()
-	terms.Shutdown()
+	// Save the session (the practice clock pauses) before the slow stop of
+	// the shells.
 	sess.Shutdown()
+	terms.Shutdown()
 	unlock()
 	out.print("Session stopped. " + stoppedText(sess.Snapshot(), ex.Number) + "\n")
 	return code

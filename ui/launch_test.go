@@ -417,11 +417,17 @@ func (p *proc) url(t *testing.T) (string, string) {
 // stop sends SIGINT and expects exit code 0.
 func (p *proc) stop(t *testing.T) {
 	t.Helper()
-	if err := p.cmd.Process.Signal(syscall.SIGINT); err != nil {
+	p.stopWith(t, syscall.SIGINT)
+}
+
+// stopWith sends sig and expects exit code 0.
+func (p *proc) stopWith(t *testing.T, sig syscall.Signal) {
+	t.Helper()
+	if err := p.cmd.Process.Signal(sig); err != nil {
 		t.Fatal(err)
 	}
 	if code := p.wait(t); code != 0 {
-		t.Fatalf("exit code %d after SIGINT, output:\n%s", code, p.output.String())
+		t.Fatalf("exit code %d after %v, output:\n%s", code, sig, p.output.String())
 	}
 }
 
@@ -541,6 +547,9 @@ func TestServeEndToEnd(t *testing.T) {
 		t.Fatalf("after restart: state %+v, want paused, current 2, visited [1 2]", s)
 	}
 	p2.stop(t)
+	if out := p2.output.String(); !strings.Contains(out, "  Mode:      practice\n  Remaining: 120 minutes (paused)\n") {
+		t.Errorf("resumed banner lacks the paused remaining time:\n%s", out)
+	}
 
 	raw, err := os.ReadFile(argsLog)
 	if err != nil {
@@ -553,6 +562,26 @@ func TestServeEndToEnd(t *testing.T) {
 		if !strings.Contains(line, "--context cks-dojo") {
 			t.Errorf("kubectl call without --context cks-dojo: %q", line)
 		}
+	}
+}
+
+// A closed terminal window sends SIGHUP. The server stops cleanly and saves
+// the session, as after Ctrl-C.
+func TestServeStopsOnSIGHUP(t *testing.T) {
+	root := testutil.FakeRepo(t)
+	testutil.FakeKubectl(t, kubectlScript(0))
+
+	p := startBin(t, "serve", "--repo-root", root, "--exam", "1", "--no-open", "--port", "0")
+	rawURL, _ := p.url(t)
+	if s := openURL(t, rawURL).state(t); s.Status != session.StatusRunning {
+		t.Fatalf("state %+v, want running", s)
+	}
+	p.stopWith(t, syscall.SIGHUP)
+	if out := p.output.String(); !strings.Contains(out, "Session stopped. The clock is paused.") {
+		t.Errorf("no final line, output:\n%s", out)
+	}
+	if st := readState(t, root); st.Status != session.StatusPaused || st.RunningSince != nil {
+		t.Fatalf("session.json status %q, running since %v, want paused and saved", st.Status, st.RunningSince)
 	}
 }
 
@@ -762,8 +791,10 @@ func TestServeStopsWithOpenStreams(t *testing.T) {
 	}
 	select {
 	case <-p.done:
-	case <-time.After(3 * time.Second):
-		t.Fatalf("server still runs 3 s after SIGINT, output:\n%s", p.output.String())
+	case <-time.After(1500 * time.Millisecond):
+		// Without the cancel of the base context, the stop takes about 2 s
+		// (the HTTP shutdown timeout).
+		t.Fatalf("server still runs 1.5 s after SIGINT, output:\n%s", p.output.String())
 	}
 	t.Logf("server stopped %v after SIGINT", time.Since(start).Round(time.Millisecond))
 	if code := p.wait(t); code != 0 {
@@ -802,6 +833,25 @@ func TestServeCancelledStart(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "exam", ".session", "session.json")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("session.json exists or stat failed: %v", err)
+	}
+}
+
+func TestBannerTimeLine(t *testing.T) {
+	cases := []struct {
+		snap session.Snapshot
+		want string
+	}{
+		{session.Snapshot{Mode: session.ModePractice, Status: session.StatusRunning, RemainingMS: 90*60000 - 1}, "  Remaining: 90 minutes\n"},
+		{session.Snapshot{Mode: session.ModeStrict, Status: session.StatusRunning, RemainingMS: 5 * 60000}, "  Remaining: 5 minutes\n"},
+		{session.Snapshot{Mode: session.ModePractice, Status: session.StatusPaused, RemainingMS: 61 * 60000}, "  Remaining: 61 minutes (paused)\n"},
+		{session.Snapshot{Mode: session.ModePractice, Status: session.StatusEnded}, "  Status:    ended\n"},
+		{session.Snapshot{Mode: session.ModeStrict, Status: session.StatusEnded}, "  Status:    ended\n"},
+		{session.Snapshot{Mode: session.ModeStrict, Status: session.StatusScoring}, "  Status:    ended\n"},
+	}
+	for _, c := range cases {
+		if got := bannerTimeLine(c.snap); got != c.want {
+			t.Errorf("bannerTimeLine(%s %s) = %q, want %q", c.snap.Mode, c.snap.Status, got, c.want)
+		}
 	}
 }
 

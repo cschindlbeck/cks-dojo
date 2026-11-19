@@ -14,6 +14,7 @@ import {
 	remainingNow,
 	resultView,
 	shouldForwardInput,
+	shouldTick,
 	timerFraction,
 	timerLevel,
 	timerText,
@@ -267,5 +268,22 @@ describe("shouldForwardInput", () => {
 	test("drops input of a hidden page", () => {
 		assert.equal(shouldForwardInput({ replaying: false, hidden: true }), false);
 		assert.equal(shouldForwardInput({ replaying: true, hidden: true }), false);
+	});
+});
+
+describe("shouldTick", () => {
+	test("ticks while the exam runs and the server is connected", () => {
+		assert.equal(shouldTick({ status: "running", connected: true }), true);
+	});
+
+	test("stops while the connection to the server is lost", () => {
+		assert.equal(shouldTick({ status: "running", connected: false }), false);
+	});
+
+	test("stands still when the exam does not run", () => {
+		for (const status of ["paused", "scoring", "ended"]) {
+			assert.equal(shouldTick({ status, connected: true }), false, status);
+			assert.equal(shouldTick({ status, connected: false }), false, status);
+		}
 	});
 });

@@ -44,7 +44,8 @@ The `exam` action does not run the setup. Run `setup` first.
 | `--duration <minutes>`  | Exam length for a new session (default: `EXAM_DURATION`)            |
 
 The script builds `bin/cks-dojo-ui` with Go on first use, and again when a file
-under `ui/` changed.
+under `ui/` changed. The first build downloads three Go modules, so it needs
+network access once.
 
 There are two modes. You choose one when you start a new session.
 
@@ -81,7 +82,12 @@ terminal. Press Ctrl-C to stop it. In practice mode this pauses the clock.
   current, visited and flagged questions, and Previous and Next buttons.
 - **Timer.** A bar and the text "Time remaining: N minutes". Alerts appear at 30,
   15 and 5 minutes. The server owns the clock. A browser refresh, a closed tab
-  or a server restart does not reset it.
+  or a server restart does not reset it. After a server restart, a practice
+  session comes back paused. Resume it in the browser. Laptop sleep counts as
+  exam time in strict mode and in a practice session that is not paused.
+- **Lost connection.** If the browser loses the connection to the server, the
+  top bar shows "Connection to the exam server lost. Reconnecting..." and the
+  timer stops until the connection is back.
 - **Pause.** Practice mode only. The pause overlay hides the questions, and the
   server drops terminal input while paused. A pause is a break, not extra work
   time.
@@ -119,8 +125,14 @@ terminal. Press Ctrl-C to stop it. In practice mode this pauses the clock.
 Each terminal runs bash from the repo root. It has the `k` alias and kubectl
 completion, and it does not load your `~/.bashrc`. It uses its own kubeconfig,
 `exam/.session/kubeconfig`, that holds only the exam's minikube context. Your
-global kubeconfig and its current context are never changed. The other files
-in `exam/.session/` are `session.json`, `bashrc`, `scoring.log` and `lock`.
+global kubeconfig and its current context are never changed. The exam shell
+keeps its own history file, `exam/.session/bash_history`, and does not touch
+your `~/.bash_history`. The other files in `exam/.session/` are
+`session.json`, `bashrc`, `scoring.log` and `lock`.
+
+Stay in the shell that the UI gives you. A nested login shell (`bash -l`) or
+tmux inside the exam shell can load your own profile, and with it a global
+`KUBECONFIG`. Then kubectl can reach your other clusters.
 
 ### Security
 

@@ -37,6 +37,14 @@ export function remainingNow(state, receivedAt, now) {
 	return Math.max(0, state.remaining_ms - elapsed);
 }
 
+// shouldTick decides whether the timer counts down locally. It stands still
+// when the exam does not run, and while the connection to the server is lost:
+// the server owns the clock, so the timer keeps its last value until the next
+// state arrives.
+export function shouldTick({ status, connected }) {
+	return status === "running" && connected;
+}
+
 // timerFraction is the width of the timer bar, 0..1.
 export function timerFraction(remainingMs, durationMs) {
 	if (!(durationMs > 0)) {

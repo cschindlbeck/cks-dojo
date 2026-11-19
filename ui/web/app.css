@@ -69,7 +69,8 @@
 .fatal[hidden],
 .button[hidden],
 .view-switch[hidden],
-.pause-overlay[hidden] {
+.pause-overlay[hidden],
+.connection-notice[hidden] {
 	display: none;
 }
 
@@ -134,6 +135,21 @@ kbd {
 .topbar-timer {
 	flex: 1 1 auto;
 	min-width: 0;
+}
+
+/* Shown while the event stream to the server is lost. Not modal. */
+.connection-notice {
+	flex: 0 1 auto;
+	padding: 4px 10px;
+	border: 1px solid var(--color-notice-border);
+	border-left-width: 4px;
+	border-radius: 4px;
+	background: var(--color-notice-bg);
+	color: var(--color-text);
+	font-weight: 600;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 
 .topbar-actions {

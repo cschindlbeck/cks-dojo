@@ -15,7 +15,12 @@ import (
 	"strings"
 )
 
-const maxBodyBytes = 1 << 20
+const (
+	maxBodyBytes = 1 << 20
+	// openURLHint answers a request without a valid token or cookie, for
+	// example an old URL after a server restart.
+	openURLHint = "Open the URL that cks-dojo printed in the terminal."
+)
 
 // NewToken returns 32 random bytes from the OS, base64url without padding.
 func NewToken() (string, error) {
@@ -80,7 +85,7 @@ func secure(token string, port int, next http.Handler) http.Handler {
 		// 3. Token exchange.
 		if r.Method == http.MethodGet && r.URL.Path == "/" && r.URL.Query().Has("token") {
 			if !equal(r.URL.Query().Get("token"), token) {
-				deny(w, http.StatusForbidden, "Forbidden")
+				deny(w, http.StatusForbidden, openURLHint)
 				return
 			}
 			// No Secure flag: the server listens on plain http at 127.0.0.1 only.
@@ -99,7 +104,7 @@ func secure(token string, port int, next http.Handler) http.Handler {
 		// 4. Every other request needs the cookie.
 		c, err := r.Cookie(cookieName)
 		if err != nil || !equal(c.Value, token) {
-			deny(w, http.StatusForbidden, "Open the URL that cks-dojo printed in the terminal.")
+			deny(w, http.StatusForbidden, openURLHint)
 			return
 		}
 

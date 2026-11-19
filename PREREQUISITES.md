@@ -20,9 +20,20 @@ The browser exam UI (`./cks-dojo.sh <n> exam`) needs a few more tools. `setup`,
 `score` and `recreate` work without them.
 
 - Go (version in `ui/go.mod`). `cks-dojo.sh` builds `bin/cks-dojo-ui` with it.
+  The first build downloads three Go modules, so it needs network access once.
 - bash 4.1 or later, plus bash-completion v2. macOS ships bash 3.2, and kubectl
   completion needs 4.1 or later. Install both: `brew install bash bash-completion@2`
 - `vim` and `nano`. The exam shell warns at start if one is missing.
+
+Good to know for the exam UI:
+
+- After a server restart, a practice session comes back paused. Resume it in
+  the browser.
+- Laptop sleep counts as exam time in strict mode and in a practice session
+  that is not paused.
+- Stay in the shell that the UI gives you. A nested login shell or tmux inside
+  the exam shell can load your own profile, and with it a global `KUBECONFIG`.
+- The exam shell keeps its own history file in `exam/.session/`.
 
 ## Start the cluster
 

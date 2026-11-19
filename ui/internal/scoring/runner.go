@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -40,7 +41,7 @@ func (r Runner) Probe(ctx context.Context) error {
 // Score never returns an error. Failures are a Result with OK == false.
 func (r Runner) Score(ctx context.Context) Result {
 	if err := r.Probe(ctx); err != nil {
-		return Result{Failure: "cluster not reachable", Log: err.Error(), Questions: []QuestionResult{}}
+		return fail("cluster not reachable", err.Error())
 	}
 	d := r.Timeout
 	if d <= 0 {
@@ -86,5 +87,27 @@ func (r Runner) Score(ctx context.Context) Result {
 }
 
 func fail(reason, log string) Result {
-	return Result{Failure: reason, Log: log, Questions: []QuestionResult{}}
+	return Result{Failure: reason, Log: failureLog(log), Questions: []QuestionResult{}}
+}
+
+// maxFailureLog is the size limit of the log in a failure result. The file
+// scoring.log on disk stays complete.
+const maxFailureLog = 64 << 10
+
+// failureLog strips ANSI sequences and '\r' and keeps only the last
+// maxFailureLog bytes. A cut starts at a line start (a single line longer
+// than the limit is cut inside the line) and gets a marker in front.
+func failureLog(log string) string {
+	text := ansiRe.ReplaceAllString(log, "")
+	text = strings.ReplaceAll(text, "\r", "")
+	if len(text) <= maxFailureLog {
+		return text
+	}
+	cut := len(text) - maxFailureLog
+	if text[cut-1] != '\n' {
+		if i := strings.IndexByte(text[cut:], '\n'); i >= 0 {
+			cut += i + 1
+		}
+	}
+	return "[... earlier output cut ...]\n" + text[cut:]
 }

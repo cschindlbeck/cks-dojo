@@ -130,6 +130,60 @@ func TestEnv(t *testing.T) {
 	}
 }
 
+// The exam shell keeps its own history file in the session dir.
+func TestEnvHistfile(t *testing.T) {
+	testutil.FakeKubectl(t, markerKubectl)
+	t.Setenv("HISTFILE", "/home/someone/.bash_history")
+	dir := t.TempDir()
+	p := mustPrepare(t, dir, true)
+	got := envValues(p.Spec.Env, "HISTFILE")
+	if len(got) != 1 || got[0] != filepath.Join(dir, "bash_history") {
+		t.Errorf("HISTFILE = %v, want exactly [%s]", got, filepath.Join(dir, "bash_history"))
+	}
+}
+
+// Prepare tightens an existing session dir with a looser mode.
+func TestSessionDirModeTightened(t *testing.T) {
+	testutil.FakeKubectl(t, markerKubectl)
+	dir := filepath.Join(t.TempDir(), "session")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o755); err != nil { //nolint:gosec // G302: the looser dir mode under test
+		t.Fatal(err)
+	}
+	mustPrepare(t, dir, true)
+	if fi, _ := os.Stat(dir); fi.Mode().Perm() != 0o700 {
+		t.Errorf("session dir mode = %v, want 0700", fi.Mode().Perm())
+	}
+}
+
+// kubectl that exits 0 without output is a failure too.
+func TestKubeconfigEmptyOutput(t *testing.T) {
+	testutil.FakeKubectl(t, "exit 0")
+	if _, err := Prepare(context.Background(), t.TempDir(), t.TempDir(), "cks-dojo", true); err == nil || !strings.Contains(err.Error(), "cks-dojo") {
+		t.Fatalf("required: err = %v, want error mentioning the profile", err)
+	}
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "kubeconfig"), []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := mustPrepare(t, dir, false)
+	if _, err := os.Stat(filepath.Join(dir, "kubeconfig")); !os.IsNotExist(err) {
+		t.Errorf("optional: kubeconfig should not exist, stat err = %v", err)
+	}
+	n := 0
+	for _, w := range p.Warnings {
+		if strings.Contains(w, "kubeconfig") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("optional: kubeconfig warnings = %d, want 1: %v", n, p.Warnings)
+	}
+}
+
 func TestOldBashWarning(t *testing.T) {
 	kubectlLog := testutil.FakeKubectl(t, markerKubectl)
 	bashDir := t.TempDir()

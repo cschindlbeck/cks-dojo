@@ -62,6 +62,10 @@ func Prepare(ctx context.Context, sessionDir, repoRoot, profile string, kubeconf
 	if err := os.MkdirAll(sessionDir, 0o700); err != nil {
 		return p, fmt.Errorf("create session dir: %w", err)
 	}
+	// MkdirAll keeps the mode of an existing dir.
+	if err := os.Chmod(sessionDir, 0o700); err != nil { //nolint:gosec // G302: a directory needs the x bit
+		return p, fmt.Errorf("set the mode of the session dir: %w", err)
+	}
 	kubeconfig := filepath.Join(sessionDir, "kubeconfig")
 	rc := filepath.Join(sessionDir, "bashrc")
 
@@ -97,7 +101,7 @@ func Prepare(ctx context.Context, sessionDir, repoRoot, profile string, kubeconf
 		Path: bash,
 		Args: []string{"--rcfile", rc, "-i"},
 		Dir:  repoRoot,
-		Env:  shellEnv(kubeconfig),
+		Env:  shellEnv(kubeconfig, filepath.Join(sessionDir, "bash_history")),
 	}
 	return p, nil
 }
@@ -110,6 +114,10 @@ func writeKubeconfig(ctx context.Context, path, profile string) error {
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("kubeconfig for context %q not available (is the cluster started? try ./cks-dojo.sh setup): %w: %s",
 			profile, err, strings.TrimSpace(stderr.String()))
+	}
+	if len(bytes.TrimSpace(stdout.Bytes())) == 0 {
+		return fmt.Errorf("kubeconfig for context %q not available (is the cluster started? try ./cks-dojo.sh setup): kubectl printed nothing: %s",
+			profile, strings.TrimSpace(stderr.String()))
 	}
 	if err := writeFile(path, stdout.Bytes()); err != nil {
 		return fmt.Errorf("write kubeconfig: %w", err)
@@ -137,18 +145,21 @@ func writeFile(path string, data []byte) error {
 	return os.Rename(f.Name(), path)
 }
 
-func shellEnv(kubeconfig string) []string {
+// shellEnv is the environment of the exam shell. It has its own kubeconfig
+// and its own history file, never the candidate's ~/.bash_history.
+func shellEnv(kubeconfig, histfile string) []string {
 	var env []string
 	for _, e := range os.Environ() {
 		switch {
 		case strings.HasPrefix(e, "KUBECONFIG="),
+			strings.HasPrefix(e, "HISTFILE="),
 			strings.HasPrefix(e, "TERM="),
 			strings.HasPrefix(e, "CKS_DOJO_EXAM="):
 		default:
 			env = append(env, e)
 		}
 	}
-	return append(env, "TERM=xterm-256color", "KUBECONFIG="+kubeconfig, "CKS_DOJO_EXAM=1")
+	return append(env, "TERM=xterm-256color", "KUBECONFIG="+kubeconfig, "HISTFILE="+histfile, "CKS_DOJO_EXAM=1")
 }
 
 func completionFound() bool {

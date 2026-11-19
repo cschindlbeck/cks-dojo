@@ -168,7 +168,8 @@ ends, so the result stays visible.
 
 Ctrl-C stops the session cleanly: in practice mode the clock pauses, the
 state is saved, the shells get SIGHUP and then SIGKILL, and the process exits
-with code 0 so the TUI returns to its menu without an error.
+with code 0 so the TUI returns to its menu without an error. SIGTERM and
+SIGHUP (a closed terminal window) stop it the same way.
 
 ### Existing session
 
@@ -237,7 +238,8 @@ A resume never runs setup and never deletes answer files.
     criteria per question, total, threshold, PASS or FAIL.
   - Strict: "Exam submitted. In the real exam the result arrives by email
     within 24 hours." and a "Show result" button. After that, the same table.
-  - If scoring failed: the raw scoring log and a "Retry scoring" button.
+  - If scoring failed: the scoring log (ANSI codes removed, last 64 KiB) and
+    a "Retry scoring" button. `scoring.log` on disk stays complete.
 - **Close warning.** The page asks before the tab closes while the exam runs.
   No state is lost if the candidate closes it anyway.
 - **Docs menu.** See "Docs links".
@@ -362,7 +364,9 @@ rename), mode 0600, directory mode 0700.
   the exam shell is a clean environment. The server picks the first `bash` on
   `PATH` with version 4.1 or later, otherwise `/bin/bash`.
 - **Environment.** Inherited from the launcher (so `PATH` finds `minikube`,
-  `helm`, `trivy`), plus `TERM=xterm-256color` and `KUBECONFIG` (below).
+  `helm`, `trivy`), plus `TERM=xterm-256color`, `KUBECONFIG` (below) and
+  `HISTFILE=exam/.session/bash_history`, so the shell never reads or appends
+  the candidate's `~/.bash_history`.
   The working directory is the repo root.
 - **rc file content.** `alias k=kubectl`, bash-completion v2 if found in the
   usual Homebrew and Linux paths, `kubectl completion bash`, completion for

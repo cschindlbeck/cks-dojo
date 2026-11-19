@@ -22,7 +22,12 @@ type Question struct {
 	HTML           string // rendered body: metadata table, task, code blocks
 }
 
-var headingRE = regexp.MustCompile(`^## Question (\d+) \| (.+) \| (\d+) points?\s*$`)
+var (
+	headingRE = regexp.MustCompile(`^## Question (\d+) \| (.+) \| (\d+) points?\s*$`)
+	// A line that matches headingStartRE but not headingRE is a malformed
+	// question heading.
+	headingStartRE = regexp.MustCompile(`^## Question \d`)
+)
 
 // md renders with default options: raw HTML in the source is not passed through.
 var md = goldmark.New(goldmark.WithExtensions(extension.GFM))
@@ -67,7 +72,7 @@ func ParseQuestions(markdown []byte) ([]Question, error) {
 				cur = &Question{Number: n, Title: strings.TrimSpace(m[2]), Points: p}
 				continue
 			}
-			if strings.HasPrefix(line, "## Question") {
+			if headingStartRE.MatchString(line) {
 				return nil, fmt.Errorf("line %d: malformed question heading: %q", i+1, line)
 			}
 		}

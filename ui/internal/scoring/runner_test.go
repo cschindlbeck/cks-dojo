@@ -120,6 +120,81 @@ func TestScoreScriptFailed(t *testing.T) {
 	}
 }
 
+// The failure log of the result has no ANSI codes and no '\r'. The file on
+// disk keeps the raw output.
+func TestScoreFailureLogClean(t *testing.T) {
+	root := testutil.FakeRepo(t)
+	testutil.FakeKubectl(t, `echo ok`)
+	r := newRunner(t, root)
+	script := "#!/bin/bash\nprintf '\\033[0;31mred\\033[0m line\\r\\n'\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(r.ExamDir, "run-scoring.sh"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	res := r.Score(context.Background())
+	if res.OK || res.Failure != "scoring script failed" || res.Log != "red line\n" {
+		t.Fatalf("got %+v, want Log %q", res, "red line\n")
+	}
+	raw, err := os.ReadFile(r.LogPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(raw) != "\x1b[0;31mred\x1b[0m line\r\n" {
+		t.Fatalf("scoring.log = %q, want the raw output", raw)
+	}
+}
+
+// A long failure log keeps only its last 64 KiB in the result. The file on
+// disk stays complete.
+func TestScoreFailureLogCut(t *testing.T) {
+	root := testutil.FakeRepo(t)
+	testutil.FakeKubectl(t, `echo ok`)
+	r := newRunner(t, root)
+	// 5000 lines of 32 bytes: 160000 bytes.
+	script := "#!/bin/bash\nfor i in $(seq -w 1 5000); do printf 'line %s .....................\\n' \"$i\"; done\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(r.ExamDir, "run-scoring.sh"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	res := r.Score(context.Background())
+	if res.OK || res.Failure != "scoring script failed" {
+		t.Fatalf("got %+v", res)
+	}
+	kept, ok := strings.CutPrefix(res.Log, "[... earlier output cut ...]\n")
+	if !ok {
+		t.Fatalf("Log has no cut marker: %q", res.Log[:min(80, len(res.Log))])
+	}
+	if len(kept) > 64<<10 || !strings.HasPrefix(kept, "line ") || !strings.HasSuffix(kept, "line 5000 .....................\n") {
+		t.Fatalf("kept %d bytes, starts %q, ends %q", len(kept), kept[:min(40, len(kept))], kept[max(0, len(kept)-40):])
+	}
+	st, err := os.Stat(r.LogPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Size() != 5000*32 {
+		t.Fatalf("scoring.log has %d bytes, want %d", st.Size(), 5000*32)
+	}
+}
+
+func TestFailureLog(t *testing.T) {
+	const marker = "[... earlier output cut ...]\n"
+	line := strings.Repeat("x", 15) + "\n"    // 16 bytes
+	full := strings.Repeat(line, (64<<10)/16) // exactly 64 KiB
+	cases := []struct {
+		name, in, want string
+	}{
+		{"short", "a\r\n\x1b[1mb\x1b[0m\n", "a\nb\n"},
+		{"exactly 64 KiB", full, full},
+		{"cut at a line start", "first\n" + full, marker + full},
+		{"cut in a line drops the rest of it", "first\n" + full + "end", marker + full[16:] + "end"},
+		{"ANSI codes do not count", "\x1b[0m" + full, full},
+	}
+	for _, c := range cases {
+		if got := failureLog(c.in); got != c.want {
+			t.Errorf("%s: got %d bytes (starts %q), want %d bytes (starts %q)",
+				c.name, len(got), got[:min(40, len(got))], len(c.want), c.want[:min(40, len(c.want))])
+		}
+	}
+}
+
 func TestScoreNoTotal(t *testing.T) {
 	root := testutil.FakeRepo(t)
 	testutil.FakeKubectl(t, `echo ok`)

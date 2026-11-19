@@ -7,6 +7,7 @@ import {
 	alertsCrossed,
 	alertText,
 	remainingNow,
+	shouldTick,
 	timerFraction,
 	timerLevel,
 	timerText,
@@ -26,6 +27,7 @@ let el = null;
 let state = null;
 let receivedAt = 0;
 let ticker = 0;
+let connected = true;
 let lastRemaining = null; // last value shown while running, for the alerts
 const fired = new Set(); // alert minutes shown since the page loaded
 
@@ -69,16 +71,31 @@ function render() {
 	el.cue.hidden = cue.symbol === "";
 }
 
-function onState(next) {
-	state = next;
-	receivedAt = Date.now();
-	if (state.status === "running" && ticker === 0) {
+// updateTicker starts or stops the local countdown.
+function updateTicker() {
+	const tick =
+		state !== null && shouldTick({ status: state.status, connected });
+	if (tick && ticker === 0) {
 		ticker = setInterval(render, TICK_MS);
-	} else if (state.status !== "running" && ticker !== 0) {
+	} else if (!tick && ticker !== 0) {
 		clearInterval(ticker);
 		ticker = 0;
 	}
+}
+
+function onState(next) {
+	state = next;
+	receivedAt = Date.now();
+	updateTicker();
 	render();
+}
+
+// setTimerConnected stops the countdown while the connection to the server
+// is lost. The timer text keeps its last value. The next state starts the
+// countdown again from the server's value.
+export function setTimerConnected(value) {
+	connected = value;
+	updateTicker();
 }
 
 // initTimer shows the timer and keeps it in step with the store.
