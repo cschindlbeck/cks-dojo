@@ -7,8 +7,11 @@ any other minikube profile you may already have running.
 
 - `kubectl`
 - `minikube` (>= 1.30)
-- `helm` (for deploying Falco in question 11)
-- `trivy` CLI (for questions 9 and 18): `brew install trivy` or see https://aquasecurity.github.io/trivy/
+- `helm` (exam 1: you deploy Falco in question 11. Exam 2: setup installs
+  Falco for question 18 from the `falcosecurity` chart repository, which it
+  adds if it is missing)
+- `trivy` CLI (exam 1: questions 9 and 18, exam 2: questions 14 and 16): `brew install trivy` or see https://aquasecurity.github.io/trivy/
+- `openssl` (exam 2: setup makes a test certificate, and question 4 needs a key and a CSR)
 - `jq` (used by the scoring of several questions): `brew install jq` or see https://jqlang.org/
 
 `kube-bench` (question 6) runs as a Kubernetes Job using the official

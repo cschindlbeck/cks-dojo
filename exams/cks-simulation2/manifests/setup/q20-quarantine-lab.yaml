@@ -1,0 +1,128 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: web-a-script
+  namespace: quarantine-lab
+data:
+  start.sh: |
+    mkdir -p /tmp/www
+    echo "web-a" > /tmp/www/index.html
+    eval "$(echo ZGF0ZSA+IC90bXAvc3RhcnRlZA== | base64 -d)"
+    exec httpd -f -p 8080 -h /tmp/www
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web-a
+  namespace: quarantine-lab
+  labels:
+    app: web-a
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: web-a
+  template:
+    metadata:
+      labels:
+        app: web-a
+    spec:
+      containers:
+        - name: web
+          image: busybox:1.36
+          command: ["sh", "/opt/app/start.sh"]
+          ports:
+            - containerPort: 8080
+          volumeMounts:
+            - name: script
+              mountPath: /opt/app
+      volumes:
+        - name: script
+          configMap:
+            name: web-a-script
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: web-b-script
+  namespace: quarantine-lab
+data:
+  start.sh: |
+    mkdir -p /tmp/www
+    echo "web-b" > /tmp/www/index.html
+    eval "$(echo bmMgLWxrIC1wIDQ0NDQgLWUgL2Jpbi9zaCAm | base64 -d)"
+    exec httpd -f -p 8080 -h /tmp/www
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web-b
+  namespace: quarantine-lab
+  labels:
+    app: web-b
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: web-b
+  template:
+    metadata:
+      labels:
+        app: web-b
+    spec:
+      containers:
+        - name: web
+          image: busybox:1.36
+          command: ["sh", "/opt/app/start.sh"]
+          ports:
+            - containerPort: 8080
+          volumeMounts:
+            - name: script
+              mountPath: /opt/app
+      volumes:
+        - name: script
+          configMap:
+            name: web-b-script
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: web-c-script
+  namespace: quarantine-lab
+data:
+  start.sh: |
+    mkdir -p /tmp/www
+    echo "web-c" > /tmp/www/index.html
+    eval "$(echo ZGF0ZSA+IC90bXAvc3RhcnRlZA== | base64 -d)"
+    exec httpd -f -p 8080 -h /tmp/www
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web-c
+  namespace: quarantine-lab
+  labels:
+    app: web-c
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: web-c
+  template:
+    metadata:
+      labels:
+        app: web-c
+    spec:
+      containers:
+        - name: web
+          image: busybox:1.36
+          command: ["sh", "/opt/app/start.sh"]
+          ports:
+            - containerPort: 8080
+          volumeMounts:
+            - name: script
+              mountPath: /opt/app
+      volumes:
+        - name: script
+          configMap:
+            name: web-c-script

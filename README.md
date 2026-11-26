@@ -17,6 +17,9 @@ exam, score an exam, or reset the cluster. Option 1 asks for the mode
 (practice or strict), runs the setup, and opens the exam in your default
 browser. The steps below do the same from the command line.
 
+There are two exams with different questions: `1` (CKS Simulation 1) and `2`
+(CKS Simulation 2). The examples use exam 1. For exam 2, use `2` instead.
+
 1. Read [PREREQUISITES.md](PREREQUISITES.md) and start the cluster.
 2. `./cks-dojo.sh 1 setup` puts the cluster objects of every question back
    to the unsolved state. Add `--reset` to also delete answer files from a
@@ -24,11 +27,11 @@ browser. The steps below do the same from the command line.
 3. `./cks-dojo.sh 1 exam` starts the exam UI and opens it in the browser.
    See "Exam UI" below.
 4. Solve each question in `./exam/course/<question-number>/` (see
-   `exams/cks-simulation1/questions.md`). All paths in the questions are
+   `exams/cks-simulation<n>/questions.md`). All paths in the questions are
    relative to the repo root.
 5. Click "End exam" in the UI. This runs the scoring. Without the UI, run
    `./cks-dojo.sh 1 score`.
-6. Stuck? Check `exams/cks-simulation1/solutions.md`.
+6. Stuck? Check `exams/cks-simulation<n>/solutions.md`.
 
 The `exam` action does not run the setup. Run `setup` first.
 
@@ -66,10 +69,18 @@ session after its deadline, the exam ends and gets scored at once. While a
 server runs in one terminal, a second start (TUI or CLI) stops with the PID of
 that server and runs no setup.
 
-Setup does not undo kube-apiserver changes from Questions 1, 6 and 10. With
-etcd encryption on, a restored manifest would make the encrypted Secrets
-unreadable. If the manifest still has these flags, setup prints a warning.
-Then recreate the cluster.
+Setup does not undo kube-apiserver changes from Questions 1, 6 and 10 of exam
+1 and Question 17 of exam 2. With etcd encryption on, a restored manifest
+would make the encrypted Secrets unreadable. If the manifest still has these
+flags, setup prints a warning. Then recreate the cluster.
+
+Both exams use the same `cks-dojo` cluster and the same `exam/course/`
+directory. Each exam uses its own namespaces. Run `setup --reset` when you
+change to the other exam, so that no answer files of the other exam are left.
+You can run the exams in any order. Each setup removes the Falco of the other
+exam: exam 1 starts without Falco (Question 11 installs it), and exam 2 starts
+with exactly one Falco in namespace `falco`. When that Falco is already there
+and unchanged, exam 2 setup keeps it.
 
 Want a clean cluster? `./cks-dojo.sh 1 recreate` deletes the `cks-dojo`
 minikube profile, creates it again, and runs `setup --reset`. It asks for
@@ -196,7 +207,20 @@ real exam. The timer text matches. The bar look comes from screenshots.
   | Minimize Microservice Vulnerabilities    | 20%    | 7, 8, 10, 15       | 31     | 20.3% |
   | Supply Chain Security                    | 20%    | 9, 16, 17, 18      | 31     | 20.3% |
   | Monitoring, Logging and Runtime Security | 20%    | 5, 11, 19, 20      | 30     | 19.6% |
+- `exams/cks-simulation2/` - 20 other questions across the same six domains,
+  with the same total (153 points, 103 to pass). Its setup installs Falco with
+  Helm in namespace `falco` (Question 18), so it needs network access.
+
+  | Domain                                   | Weight | Questions          | Points | Share |
+  | ---------------------------------------- | ------ | ------------------ | ------ | ----- |
+  | Cluster Setup                            | 15%    | 1, 2, 3            | 22     | 14.4% |
+  | Cluster Hardening                        | 15%    | 4, 5, 6            | 22     | 14.4% |
+  | System Hardening                         | 10%    | 7, 8               | 15     | 9.8%  |
+  | Minimize Microservice Vulnerabilities    | 20%    | 9, 10, 11, 12      | 32     | 20.9% |
+  | Supply Chain Security                    | 20%    | 13, 14, 15, 16     | 31     | 20.3% |
+  | Monitoring, Logging and Runtime Security | 20%    | 17, 18, 19, 20     | 31     | 20.3% |
 - `scripts/lib/common.sh` - shared print/scoring helpers used by every exam.
+- `scripts/lib/falco.sh` - removes the Falco of other exams during setup.
 - `ui/` - source of the exam UI: a Go server with the embedded frontend in
   `ui/web/`. The build output goes to `bin/` (git-ignored).
 

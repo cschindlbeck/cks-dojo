@@ -1,0 +1,62 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web-legacy
+  namespace: scan-lab
+  labels:
+    app: web-legacy
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: web-legacy
+  template:
+    metadata:
+      labels:
+        app: web-legacy
+    spec:
+      containers:
+        - name: app
+          image: httpd:2.4.39
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: proxy-old
+  namespace: scan-lab
+  labels:
+    app: proxy-old
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: proxy-old
+  template:
+    metadata:
+      labels:
+        app: proxy-old
+    spec:
+      containers:
+        - name: app
+          image: nginx:1.19
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sidecar
+  namespace: scan-lab
+  labels:
+    app: sidecar
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: sidecar
+  template:
+    metadata:
+      labels:
+        app: sidecar
+    spec:
+      containers:
+        - name: app
+          image: registry.k8s.io/pause:3.10

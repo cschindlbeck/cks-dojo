@@ -4,6 +4,7 @@ set -euo pipefail
 EXAM_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$EXAM_DIR/../.." && pwd)"
 source "$EXAM_DIR/exam.conf"
+source "$REPO_ROOT/scripts/lib/falco.sh"
 
 KCTL=(kubectl --context "$MINIKUBE_PROFILE")
 
@@ -159,6 +160,9 @@ if command -v helm >/dev/null 2>&1; then
 	done
 fi
 "${KCTL[@]}" -n monitoring delete daemonsets,deployments -l app.kubernetes.io/name=falco --ignore-not-found --wait
+# Other exams install their own Falco (exam 2 in namespace falco). Remove it,
+# so this question starts without any Falco in the cluster.
+remove_falco "$MINIKUBE_PROFILE"
 
 # --- Question 12: sa-lab workload that uses the default ServiceAccount ---
 # The token mount is decided when a Pod is created, so reset the

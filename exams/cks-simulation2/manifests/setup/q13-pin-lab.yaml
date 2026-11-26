@@ -1,0 +1,20 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pinned-web
+  namespace: pin-lab
+  labels:
+    app: pinned-web
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pinned-web
+  template:
+    metadata:
+      labels:
+        app: pinned-web
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.25-alpine

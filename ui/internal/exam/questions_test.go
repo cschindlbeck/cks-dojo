@@ -1,7 +1,9 @@
 package exam
 
 import (
+	"context"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -39,8 +41,19 @@ func TestParseRealExam(t *testing.T) {
 	if got := qs[10].Domain; got != "Monitoring, Logging and Runtime Security" {
 		t.Errorf("question 11 domain = %q", got)
 	}
-	// Points per domain follow the CKS curriculum v1.37 weights, within two
-	// percentage points.
+	checkDomainWeights(t, qs)
+	if !strings.Contains(q.HTML, "<table>") {
+		t.Error("HTML lacks <table>")
+	}
+	if !strings.Contains(q.HTML, "<code>./exam/course/1/audit-policy.yaml</code>") {
+		t.Error("HTML lacks file path code span")
+	}
+}
+
+// checkDomainWeights checks that the points per domain follow the CKS
+// curriculum v1.37 weights, within two percentage points.
+func checkDomainWeights(t *testing.T, qs []Question) {
+	t.Helper()
 	weights := map[string]float64{
 		"Cluster Setup":                            15,
 		"Cluster Hardening":                        15,
@@ -49,12 +62,14 @@ func TestParseRealExam(t *testing.T) {
 		"Supply Chain Security":                    20,
 		"Monitoring, Logging and Runtime Security": 20,
 	}
+	sum := 0
 	perDomain := map[string]int{}
 	for _, q := range qs {
 		if _, ok := weights[q.Domain]; !ok {
 			t.Errorf("question %d has unknown domain %q", q.Number, q.Domain)
 		}
 		perDomain[q.Domain] += q.Points
+		sum += q.Points
 	}
 	for d, w := range weights {
 		got := float64(perDomain[d]) * 100 / float64(sum)
@@ -62,11 +77,33 @@ func TestParseRealExam(t *testing.T) {
 			t.Errorf("domain %q has %.1f%% of the points, want %.0f%%", d, got, w)
 		}
 	}
-	if !strings.Contains(q.HTML, "<table>") {
-		t.Error("HTML lacks <table>")
+}
+
+// TestLoadAllExams loads every exam in the repo like the exam UI does.
+func TestLoadAllExams(t *testing.T) {
+	repoRoot, err := filepath.Abs("../../..")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(q.HTML, "<code>./exam/course/1/audit-policy.yaml</code>") {
-		t.Error("HTML lacks file path code span")
+	dirs, err := filepath.Glob(filepath.Join(repoRoot, "exams", "cks-simulation*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(dirs) < 2 {
+		t.Fatalf("found %d exams, want at least 2", len(dirs))
+	}
+	for _, dir := range dirs {
+		num := strings.TrimPrefix(filepath.Base(dir), "cks-simulation")
+		t.Run(num, func(t *testing.T) {
+			ex, err := Load(context.Background(), repoRoot, num)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(ex.Questions) != 20 {
+				t.Errorf("got %d questions, want 20", len(ex.Questions))
+			}
+			checkDomainWeights(t, ex.Questions)
+		})
 	}
 }
 
