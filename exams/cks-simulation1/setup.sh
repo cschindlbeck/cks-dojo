@@ -46,6 +46,8 @@ done
 # === QUESTION SEED RESOURCES (one block per question, appended below) ===
 
 # --- Question 2: net-hardening seed workloads ---
+# Setup creates no NetworkPolicy here, so every policy is an earlier answer.
+"${KCTL[@]}" -n net-hardening delete networkpolicies --all
 "${KCTL[@]}" -n net-hardening create deployment backend --image=nginx:1.25-alpine --dry-run=client -o yaml | "${KCTL[@]}" apply -f -
 "${KCTL[@]}" -n net-hardening expose deployment backend --port=80 --target-port=80 --name=backend-svc --dry-run=client -o yaml | "${KCTL[@]}" apply -f -
 "${KCTL[@]}" -n net-hardening create deployment frontend --image=nginx:1.25-alpine --dry-run=client -o yaml | "${KCTL[@]}" apply -f -
@@ -53,27 +55,45 @@ done
 "${KCTL[@]}" -n net-hardening rollout status deployment/frontend --timeout=60s
 
 # --- Question 3: rbac-lab seed resources ---
+# Setup creates no RBAC here, so every Role and RoleBinding is an earlier answer.
+"${KCTL[@]}" -n rbac-lab delete rolebindings,roles --all
 "${KCTL[@]}" -n rbac-lab create serviceaccount viewer-bot --dry-run=client -o yaml | "${KCTL[@]}" apply -f -
 "${KCTL[@]}" -n rbac-lab create configmap app-config --from-literal=env=staging --dry-run=client -o yaml | "${KCTL[@]}" apply -f -
 "${KCTL[@]}" -n rbac-lab create deployment sample-app --image=nginx:1.25-alpine --dry-run=client -o yaml | "${KCTL[@]}" apply -f -
 
-# --- Question 4: kubelet-m02 anonymous auth intentionally misconfigured ---
+# --- Question 4: kubelet on the worker node intentionally misconfigured ---
 # This minikube profile's kubeadm-generated kubelet config ships with
-# authentication.anonymous.enabled: false out of the box, unlike a typical
-# real-world/exam cluster where it defaults to enabled. Deliberately flip it
-# to true on the worker node so the candidate has genuine hardening work to
-# do. Idempotent: only edits + restarts kubelet if not already misconfigured
-# this way.
+# authentication.anonymous.enabled: false and no readOnlyPort (so the port is
+# off), unlike a typical real-world/exam cluster. Deliberately turn on
+# anonymous auth and the read-only port 10255 on the worker node, so the
+# candidate has genuine hardening work to do. This also undoes an earlier
+# attempt. Idempotent: only edits + restarts kubelet if something changed.
 WORKER_NODE="${MINIKUBE_PROFILE}-m02"
-anon_enabled="false"
-if minikube ssh -p "$MINIKUBE_PROFILE" -n "$WORKER_NODE" -- \
-	"sudo grep -A1 'anonymous:' /var/lib/kubelet/config.yaml" 2>/dev/null | grep -q "enabled: true"; then
-	anon_enabled="true"
+# shellcheck disable=SC2016 # Expands on the node, not here.
+Q4_MISCONFIGURE='
+f=/var/lib/kubelet/config.yaml
+changed=no
+if ! sudo grep -A1 "anonymous:" "$f" | grep -q "enabled: true"; then
+	sudo sed -i "/anonymous:/{n;s/enabled: false/enabled: true/}" "$f"
+	changed=yes
 fi
-if [ "$anon_enabled" != "true" ]; then
-	echo "  Question 4: enabling kubelet anonymous auth on $WORKER_NODE (intentional misconfiguration)..."
-	minikube ssh -p "$MINIKUBE_PROFILE" -n "$WORKER_NODE" -- \
-		"sudo sed -i '/anonymous:/{n;s/enabled: false/enabled: true/}' /var/lib/kubelet/config.yaml"
+if ! sudo grep -qx "readOnlyPort: 10255" "$f"; then
+	if sudo grep -q "^readOnlyPort:" "$f"; then
+		sudo sed -i "s/^readOnlyPort:.*/readOnlyPort: 10255/" "$f"
+	else
+		printf "\nreadOnlyPort: 10255\n" | sudo tee -a "$f" >/dev/null
+	fi
+	changed=yes
+fi
+echo "CHANGED=$changed"
+'
+q4_result=$(minikube ssh -p "$MINIKUBE_PROFILE" -n "$WORKER_NODE" -- "$Q4_MISCONFIGURE" | tr -d '\r')
+if ! grep -q "^CHANGED=" <<<"$q4_result"; then
+	echo "Error: could not edit the kubelet config on $WORKER_NODE" >&2
+	exit 1
+fi
+if grep -q "^CHANGED=yes" <<<"$q4_result"; then
+	echo "  Question 4: enabling kubelet anonymous auth and read-only port on $WORKER_NODE (intentional misconfiguration)..."
 	minikube ssh -p "$MINIKUBE_PROFILE" -n "$WORKER_NODE" -- "sudo systemctl restart kubelet"
 	kubelet_status=""
 	for i in $(seq 1 15); do
@@ -87,15 +107,58 @@ if [ "$anon_enabled" != "true" ]; then
 		echo "  WARNING: kubelet on $WORKER_NODE did not become active after restart" >&2
 	fi
 else
-	echo "  Question 4: kubelet anonymous auth already enabled on $WORKER_NODE, skipping."
+	echo "  Question 4: kubelet on $WORKER_NODE already misconfigured, skipping."
 fi
 
 # --- Question 5: seccomp profile installed on every node ---
+"${KCTL[@]}" -n workload-security delete pod seccomp-demo --ignore-not-found
 SECCOMP_PROFILE="$EXAM_DIR/manifests/setup/deny-chmod.json"
 for node in "$MINIKUBE_PROFILE" "${MINIKUBE_PROFILE}-m02"; do
 	minikube ssh -p "$MINIKUBE_PROFILE" -n "$node" -- "sudo mkdir -p /var/lib/kubelet/seccomp/profiles"
 	minikube cp -p "$MINIKUBE_PROFILE" "$SECCOMP_PROFILE" "${node}:/var/lib/kubelet/seccomp/profiles/deny-chmod.json"
 done
+
+# --- Questions 1, 6 and 10: kube-apiserver flags from an earlier attempt ---
+# Setup does not undo kube-apiserver changes: with etcd encryption on, a
+# plain manifest restore makes the encrypted Secrets unreadable. It removes
+# leftover files only when the manifest no longer uses them, and otherwise
+# tells the user to recreate the cluster.
+APISERVER_LEFTOVERS=$(minikube ssh -p "$MINIKUBE_PROFILE" -n "$MINIKUBE_PROFILE" -- \
+	"sudo grep -oE -- '--(audit-policy-file|audit-log-path|profiling=false|encryption-provider-config)' /etc/kubernetes/manifests/kube-apiserver.yaml; echo GREP_OK" |
+	tr -d '\r')
+if ! grep -q GREP_OK <<<"$APISERVER_LEFTOVERS"; then
+	echo "Error: could not read the kube-apiserver manifest on $MINIKUBE_PROFILE" >&2
+	exit 1
+fi
+APISERVER_LEFTOVERS=$({ grep -v GREP_OK <<<"$APISERVER_LEFTOVERS" || true; } | sort -u | tr '\n' ' ')
+if [ -z "$APISERVER_LEFTOVERS" ]; then
+	minikube ssh -p "$MINIKUBE_PROFILE" -n "$MINIKUBE_PROFILE" -- \
+		"sudo rm -rf /etc/kubernetes/audit-policy.yaml /etc/kubernetes/enc"
+fi
+
+# --- Question 7: no hardened-app yet ---
+# Foreground deletion waits until the Pods are gone too. A Pod that is still
+# terminating counts as Running in the scoring.
+"${KCTL[@]}" -n workload-security delete deployment hardened-app --ignore-not-found --cascade=foreground
+
+# --- Question 8: psa-lab without Pod Security labels ---
+"${KCTL[@]}" label namespace psa-lab \
+	pod-security.kubernetes.io/enforce- pod-security.kubernetes.io/enforce-version- \
+	pod-security.kubernetes.io/warn- pod-security.kubernetes.io/warn-version- \
+	pod-security.kubernetes.io/audit- pod-security.kubernetes.io/audit-version-
+
+# --- Question 9: no web-supply-chain yet ---
+"${KCTL[@]}" -n supply-chain delete deployment web-supply-chain --ignore-not-found --cascade=foreground
+
+# --- Question 11: no Falco yet ---
+# Remove every Helm release in the monitoring namespace, then Falco workloads
+# that were installed without Helm.
+if command -v helm >/dev/null 2>&1; then
+	for release in $(helm --kube-context "$MINIKUBE_PROFILE" -n monitoring list -q); do
+		helm --kube-context "$MINIKUBE_PROFILE" -n monitoring uninstall "$release" --wait
+	done
+fi
+"${KCTL[@]}" -n monitoring delete daemonsets,deployments -l app.kubernetes.io/name=falco --ignore-not-found --wait
 
 # --- Question 12: sa-lab workload that uses the default ServiceAccount ---
 # The token mount is decided when a Pod is created, so reset the
@@ -151,3 +214,10 @@ restore_seed "$EXAM_DIR/manifests/setup/q20-immutable-lab.yaml"
 # === END QUESTION SEED RESOURCES ===
 
 echo "Setup complete."
+
+if [ -n "$APISERVER_LEFTOVERS" ]; then
+	echo
+	echo "WARNING: kube-apiserver still has flags from an earlier attempt: $APISERVER_LEFTOVERS" >&2
+	echo "Questions 1, 6 and 10 can score points without new work." >&2
+	echo "For a clean cluster, run: ./cks-dojo.sh <n> recreate" >&2
+fi

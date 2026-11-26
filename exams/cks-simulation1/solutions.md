@@ -166,7 +166,7 @@ minikube ssh -p cks-dojo -n cks-dojo-m02 -- sudo cat /var/lib/kubelet/config.yam
 ```
 
 Edit `authentication.anonymous.enabled` to `false` and `readOnlyPort` to `0`
-(both keys already exist in the kubeadm-generated config), then:
+(`setup.sh` puts both keys into the config), then:
 
 ```bash
 minikube ssh -p cks-dojo -n cks-dojo-m02 -- sudo systemctl restart kubelet
@@ -180,10 +180,11 @@ the secure port (10250).
 
 **Note on this cluster:** this minikube profile's kubeadm-generated
 `/var/lib/kubelet/config.yaml` ships with `authentication.anonymous.enabled:
-false` by default, unlike a typical real-world/exam cluster where it defaults
-to enabled. `setup.sh` deliberately flips it to `true` on `cks-dojo-m02`
-before the exam starts, so this question presents the same genuine
-hardening task a candidate would face on a real cluster.
+false` and without `readOnlyPort` (so the port is off), unlike a typical
+real-world/exam cluster. `setup.sh` deliberately sets
+`authentication.anonymous.enabled: true` and `readOnlyPort: 10255` on
+`cks-dojo-m02` before the exam starts, so this question presents the same
+genuine hardening task a candidate would face on a real cluster.
 
 ---
 

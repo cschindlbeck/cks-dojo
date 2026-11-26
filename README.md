@@ -18,8 +18,9 @@ exam, score an exam, or reset the cluster. Option 1 asks for the mode
 browser. The steps below do the same from the command line.
 
 1. Read [PREREQUISITES.md](PREREQUISITES.md) and start the cluster.
-2. `./cks-dojo.sh 1 setup` (add `--reset` to delete answer files from a
-   previous attempt in `exam/course/`)
+2. `./cks-dojo.sh 1 setup` puts the cluster objects of every question back
+   to the unsolved state. Add `--reset` to also delete answer files from a
+   previous attempt in `exam/course/`.
 3. `./cks-dojo.sh 1 exam` starts the exam UI and opens it in the browser.
    See "Exam UI" below.
 4. Solve each question in `./exam/course/<question-number>/` (see
@@ -64,6 +65,11 @@ session. A session of another exam number needs `--new`. If you resume a strict
 session after its deadline, the exam ends and gets scored at once. While a
 server runs in one terminal, a second start (TUI or CLI) stops with the PID of
 that server and runs no setup.
+
+Setup does not undo kube-apiserver changes from Questions 1, 6 and 10. With
+etcd encryption on, a restored manifest would make the encrypted Secrets
+unreadable. If the manifest still has these flags, setup prints a warning.
+Then recreate the cluster.
 
 Want a clean cluster? `./cks-dojo.sh 1 recreate` deletes the `cks-dojo`
 minikube profile, creates it again, and runs `setup --reset`. It asks for
