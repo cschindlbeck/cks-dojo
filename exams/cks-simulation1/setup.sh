@@ -7,6 +7,15 @@ source "$EXAM_DIR/exam.conf"
 
 KCTL=(kubectl --context "$MINIKUBE_PROFILE")
 
+# Puts the objects of a seed manifest back to exactly this content. apply
+# creates missing objects, but keeps fields that were added later with
+# `kubectl patch` or `kubectl edit`. replace sends the full object, so it
+# removes those fields. An unchanged Pod template does not restart Pods.
+restore_seed() {
+	"${KCTL[@]}" apply -f "$1"
+	"${KCTL[@]}" replace --save-config -f "$1"
+}
+
 RESET=false
 for arg in "$@"; do
 	case "$arg" in
@@ -89,7 +98,13 @@ for node in "$MINIKUBE_PROFILE" "${MINIKUBE_PROFILE}-m02"; do
 done
 
 # --- Question 12: sa-lab workload that uses the default ServiceAccount ---
-"${KCTL[@]}" apply -f "$EXAM_DIR/manifests/setup/q12-sa-lab.yaml"
+# The token mount is decided when a Pod is created, so reset the
+# ServiceAccounts first, then replace the Pods: a Pod from an earlier attempt
+# can lack the token even when its template is unchanged.
+"${KCTL[@]}" -n sa-lab patch serviceaccount default -p '{"automountServiceAccountToken":null}'
+"${KCTL[@]}" -n sa-lab delete serviceaccount token-app-sa --ignore-not-found
+restore_seed "$EXAM_DIR/manifests/setup/q12-sa-lab.yaml"
+"${KCTL[@]}" -n sa-lab delete pods -l app=token-app --grace-period=1
 
 # --- Question 13: over-privileged anonymous user and ci-bot ServiceAccount ---
 # Both bindings are the intentional misconfiguration. Re-creating them on each
@@ -99,6 +114,9 @@ done
 	--serviceaccount=ci:ci-bot --dry-run=client -o yaml | "${KCTL[@]}" apply -f -
 "${KCTL[@]}" create clusterrolebinding anonymous-view --clusterrole=view \
 	--user=system:anonymous --dry-run=client -o yaml | "${KCTL[@]}" apply -f -
+# The ci namespace holds no seeded RBAC, so any Role or RoleBinding in it is
+# an answer from an earlier attempt.
+"${KCTL[@]}" -n ci delete rolebindings,roles --all
 
 # --- Question 14: unneeded listener service on the worker node ---
 # The binary is a renamed copy of socat, so `ss -ltnp` shows "cks-telemetry".
@@ -108,7 +126,7 @@ minikube ssh -p "$MINIKUBE_PROFILE" -n "$WORKER_NODE" -- \
 	"sudo install -m 0755 /usr/bin/socat /usr/local/bin/cks-telemetry && sudo systemctl daemon-reload && sudo systemctl enable --now cks-telemetry.service"
 
 # --- Question 15: Secret exposed as environment variables ---
-"${KCTL[@]}" apply -f "$EXAM_DIR/manifests/setup/q15-secret-lab.yaml"
+restore_seed "$EXAM_DIR/manifests/setup/q15-secret-lab.yaml"
 
 # --- Question 16: Dockerfile and manifest for static analysis ---
 # Copy only missing files, so a setup without --reset keeps earlier answers,
@@ -119,11 +137,16 @@ for f in Dockerfile deployment.yaml; do
 	fi
 done
 
+# --- Question 17: no admission policy for registry-lab yet ---
+# Delete the binding first, so the policy is never bound to nothing.
+"${KCTL[@]}" delete validatingadmissionpolicybinding allowed-registries-binding --ignore-not-found
+"${KCTL[@]}" delete validatingadmissionpolicy allowed-registries --ignore-not-found
+
 # --- Question 19: three workloads, one of them reads /etc/shadow ---
-"${KCTL[@]}" apply -f "$EXAM_DIR/manifests/setup/q19-runtime-lab.yaml"
+restore_seed "$EXAM_DIR/manifests/setup/q19-runtime-lab.yaml"
 
 # --- Question 20: nginx with a writable root filesystem ---
-"${KCTL[@]}" apply -f "$EXAM_DIR/manifests/setup/q20-immutable-lab.yaml"
+restore_seed "$EXAM_DIR/manifests/setup/q20-immutable-lab.yaml"
 
 # === END QUESTION SEED RESOURCES ===
 

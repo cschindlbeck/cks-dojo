@@ -197,7 +197,11 @@ score_q4() {
 
 	local kubelet_active="false"
 	[ "$(minikube ssh -p "$MINIKUBE_PROFILE" -n "$node" -- "systemctl is-active kubelet" 2>/dev/null | tr -d '\r')" = "active" ] && kubelet_active="true"
-	check_criterion "kubelet is still active after the change" "$kubelet_active" && ((score += 1))
+	# The seeded kubelet already runs, so this counts only after a change.
+	if check_criterion "kubelet is still active after the change" "$kubelet_active" &&
+		{ [ "$anon_disabled" = "true" ] || [ "$readonly_disabled" = "true" ]; }; then
+		((score += 1))
+	fi
 
 	local node_ip
 	node_ip=$(minikube ssh -p "$MINIKUBE_PROFILE" -n "$node" -- "hostname -i" 2>/dev/null | tr -d '\r')
@@ -345,7 +349,11 @@ score_q8() {
 	"${KCTL[@]}" -n "$ns" run compliant-test --image=busybox:1.36 --restart=Never \
 		--overrides='{"apiVersion":"v1","spec":{"securityContext":{"runAsNonRoot":true,"runAsUser":1000,"seccompProfile":{"type":"RuntimeDefault"}},"containers":[{"name":"compliant-test","image":"busybox:1.36","command":["sleep","30"],"securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}}]}}' \
 		>/dev/null 2>&1 && good_pod_allowed="true"
-	check_criterion "A compliant pod is still allowed" "$good_pod_allowed" && ((score += 2))
+	# Without enforcement every pod is allowed, so this counts only when the
+	# privileged pod is rejected.
+	if check_criterion "A compliant pod is still allowed" "$good_pod_allowed" && [ "$bad_pod_rejected" = "true" ]; then
+		((score += 2))
+	fi
 	"${KCTL[@]}" -n "$ns" delete pod compliant-test --ignore-not-found >/dev/null 2>&1
 
 	Q8_SCORE=$score
@@ -665,8 +673,11 @@ score_q16() {
 
 	local last_user=""
 	[ "$intact" = "true" ] && last_user=$(grep -iE '^[[:space:]]*USER[[:space:]]' "$dockerfile" | tail -n1 | awk '{print $2}')
-	check_criterion "Dockerfile runs as user nobody (65534)" \
-		"$(case "$last_user" in nobody | 65534 | nobody:* | 65534:*) echo true ;; *) echo false ;; esac)" && ((score += 2))
+	# Not in $(...): bash 3.2 (macOS /bin/bash) ends the command substitution
+	# at the first ")" of a case pattern.
+	local as_nobody="false"
+	case "$last_user" in nobody | 65534 | nobody:* | 65534:*) as_nobody="true" ;; esac
+	check_criterion "Dockerfile runs as user nobody (65534)" "$as_nobody" && ((score += 2))
 
 	local manifest_json
 	manifest_json=$("${KCTL[@]}" create --dry-run=client -o json -f "$manifest" 2>/dev/null)
