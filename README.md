@@ -165,7 +165,7 @@ come from screenshots or are unknown.
 | Topic               | Real exam                                                                              | Status           | cks-dojo                                                 |
 | ------------------- | -------------------------------------------------------------------------------------- | ---------------- | -------------------------------------------------------- |
 | Tasks               | 15 to 20                                                                               | Confirmed        | 20                                                       |
-| Pass score          | 67%                                                                                    | Confirmed        | `exam.conf` says 66%                                     |
+| Pass score          | 67%                                                                                    | Confirmed        | 67%                                                      |
 | Points per task     | Unknown                                                                                | Not confirmed    | Shown, from `questions.md`                               |
 | Navigation          | Task dropdown, next arrow, "Flag this to return to later", "I am satisfied, next"      | Screenshots only | Dropdown, Previous, Next, flag                           |
 | Previous button     | Unknown                                                                                | Not confirmed    | Yes                                                      |
@@ -183,7 +183,7 @@ real exam. The timer text matches. The bar look comes from screenshots.
 ## What's here
 
 - `exams/cks-simulation1/` - 20 questions across all six CKS curriculum domains.
-  153 points total, ~66% (101 points) to pass. The points per domain follow
+  153 points total, 67% (103 points) to pass. The points per domain follow
   the weights of the CKS curriculum v1.37
   (https://github.com/cncf/curriculum). `ui/internal/exam/questions_test.go`
   checks this within 2 percentage points.

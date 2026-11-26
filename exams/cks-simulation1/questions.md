@@ -1,6 +1,6 @@
 # CKS Simulation 1
 
-> **Total Score**: 153 points | **Passing Score**: ~66% (101 points)
+> **Total Score**: 153 points | **Passing Score**: 67% (103 points)
 >
 > Duration: 120 minutes. Start the exam with ./cks-dojo.sh from the repo root. It runs the setup, opens the exam in your browser, and counts the time down.
 >
