@@ -1,0 +1,122 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: api-gateway-script
+  namespace: runtime-lab
+data:
+  start.sh: |
+    while true; do
+      eval "$(echo ZGF0ZSA+IC90bXAvaGVhcnRiZWF0 | base64 -d)"
+      sleep 5
+    done
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-gateway
+  namespace: runtime-lab
+  labels:
+    app: api-gateway
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: api-gateway
+  template:
+    metadata:
+      labels:
+        app: api-gateway
+    spec:
+      containers:
+        - name: app
+          image: busybox:1.36
+          command: ["sh", "/opt/app/start.sh"]
+          volumeMounts:
+            - name: script
+              mountPath: /opt/app
+      volumes:
+        - name: script
+          configMap:
+            name: api-gateway-script
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: report-worker-script
+  namespace: runtime-lab
+data:
+  start.sh: |
+    while true; do
+      eval "$(echo bHMgL3RtcCA+IC9kZXYvbnVsbA== | base64 -d)"
+      sleep 5
+    done
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: report-worker
+  namespace: runtime-lab
+  labels:
+    app: report-worker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: report-worker
+  template:
+    metadata:
+      labels:
+        app: report-worker
+    spec:
+      containers:
+        - name: app
+          image: busybox:1.36
+          command: ["sh", "/opt/app/start.sh"]
+          volumeMounts:
+            - name: script
+              mountPath: /opt/app
+      volumes:
+        - name: script
+          configMap:
+            name: report-worker-script
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cache-sync-script
+  namespace: runtime-lab
+data:
+  start.sh: |
+    while true; do
+      eval "$(echo Y2F0IC9ldGMvc2hhZG93ID4gL2Rldi9udWxs | base64 -d)"
+      sleep 5
+    done
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cache-sync
+  namespace: runtime-lab
+  labels:
+    app: cache-sync
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: cache-sync
+  template:
+    metadata:
+      labels:
+        app: cache-sync
+    spec:
+      containers:
+        - name: app
+          image: busybox:1.36
+          command: ["sh", "/opt/app/start.sh"]
+          volumeMounts:
+            - name: script
+              mountPath: /opt/app
+      volumes:
+        - name: script
+          configMap:
+            name: cache-sync-script

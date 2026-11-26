@@ -16,8 +16,8 @@ func TestParseRealExam(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(qs) != 11 {
-		t.Fatalf("got %d questions, want 11", len(qs))
+	if len(qs) != 20 {
+		t.Fatalf("got %d questions, want 20", len(qs))
 	}
 	sum := 0
 	for i, q := range qs {
@@ -29,15 +29,38 @@ func TestParseRealExam(t *testing.T) {
 			t.Errorf("question %d HTML contains <hr", q.Number)
 		}
 	}
-	if sum != 92 {
-		t.Errorf("points sum = %d, want 92", sum)
+	if sum != 153 {
+		t.Errorf("points sum = %d, want 153", sum)
 	}
 	q := qs[0]
 	if q.Title != "Audit Logging" || q.Points != 8 || q.Domain != "Cluster Setup" {
 		t.Errorf("unexpected first question: %q %d %q", q.Title, q.Points, q.Domain)
 	}
 	if got := qs[10].Domain; got != "Monitoring, Logging and Runtime Security" {
-		t.Errorf("last domain = %q", got)
+		t.Errorf("question 11 domain = %q", got)
+	}
+	// Points per domain follow the CKS curriculum v1.37 weights, within two
+	// percentage points.
+	weights := map[string]float64{
+		"Cluster Setup":                            15,
+		"Cluster Hardening":                        15,
+		"System Hardening":                         10,
+		"Minimize Microservice Vulnerabilities":    20,
+		"Supply Chain Security":                    20,
+		"Monitoring, Logging and Runtime Security": 20,
+	}
+	perDomain := map[string]int{}
+	for _, q := range qs {
+		if _, ok := weights[q.Domain]; !ok {
+			t.Errorf("question %d has unknown domain %q", q.Number, q.Domain)
+		}
+		perDomain[q.Domain] += q.Points
+	}
+	for d, w := range weights {
+		got := float64(perDomain[d]) * 100 / float64(sum)
+		if got < w-2 || got > w+2 {
+			t.Errorf("domain %q has %.1f%% of the points, want %.0f%%", d, got, w)
+		}
 	}
 	if !strings.Contains(q.HTML, "<table>") {
 		t.Error("HTML lacks <table>")

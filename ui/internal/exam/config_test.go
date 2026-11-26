@@ -56,7 +56,7 @@ func TestLoadRealExam(t *testing.T) {
 	if e.Config.DurationMinutes != 120 {
 		t.Errorf("duration = %d", e.Config.DurationMinutes)
 	}
-	if !filepath.IsAbs(e.Dir) || e.Number != "1" || len(e.Questions) != 11 {
+	if !filepath.IsAbs(e.Dir) || e.Number != "1" || len(e.Questions) != 20 {
 		t.Errorf("unexpected exam: dir=%q number=%q questions=%d", e.Dir, e.Number, len(e.Questions))
 	}
 	if _, err := Load(ctx, "../../..", "99"); err == nil {

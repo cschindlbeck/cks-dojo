@@ -1,6 +1,6 @@
 # CKS Simulation 1
 
-> **Total Score**: 92 points | **Passing Score**: ~66% (61 points)
+> **Total Score**: 153 points | **Passing Score**: ~66% (101 points)
 >
 > Duration: 120 minutes. Start the exam with ./cks-dojo.sh from the repo root. It runs the setup, opens the exam in your browser, and counts the time down.
 >
@@ -41,7 +41,7 @@ The security team wants an audit policy that logs all requests to `secrets` and
 |                     |                                              |
 | ------------------- | -------------------------------------------- |
 | **Points**          | 10                                           |
-| **CKS Domain**      | Cluster Hardening                            |
+| **CKS Domain**      | Cluster Setup                                |
 | **CKS Weight**      | 15%                                          |
 | **Namespace**       | `net-hardening`                              |
 | **Resources**       | NetworkPolicies                              |
@@ -108,8 +108,8 @@ config to `./exam/course/4/kubelet-config.yaml`.
 |                     |                                              |
 | ------------------- | -------------------------------------------- |
 | **Points**          | 8                                            |
-| **CKS Domain**      | System Hardening                             |
-| **CKS Weight**      | 10%                                          |
+| **CKS Domain**      | Monitoring, Logging and Runtime Security     |
+| **CKS Weight**      | 20%                                          |
 | **Namespace**       | `workload-security`                          |
 | **Resources**       | Pod `seccomp-demo`                           |
 | **File to create**  | `./exam/course/5/seccomp-test.txt`           |
@@ -134,8 +134,8 @@ container and observing it fail, then save that command's output to
 |                     |                                              |
 | ------------------- | -------------------------------------------- |
 | **Points**          | 6                                            |
-| **CKS Domain**      | System Hardening                             |
-| **CKS Weight**      | 10%                                          |
+| **CKS Domain**      | Cluster Setup                                |
+| **CKS Weight**      | 15%                                          |
 | **Namespace**       | -                                            |
 | **File to create**  | `./exam/course/6/kube-bench-report.txt`      |
 
@@ -220,7 +220,7 @@ manifest to `./exam/course/9/deployment.yaml`.
 |                     |                                              |
 | ------------------- | -------------------------------------------- |
 | **Points**          | 8                                            |
-| **CKS Domain**      | Supply Chain Security                        |
+| **CKS Domain**      | Minimize Microservice Vulnerabilities        |
 | **CKS Weight**      | 20%                                          |
 | **Namespace**       | -                                            |
 | **File to create**  | `./exam/course/10/encryption-config.yaml`    |
@@ -262,3 +262,225 @@ the Falco pod's logs to `./exam/course/11/falco-alert.txt`.
 
 ---
 
+
+## Question 12 | ServiceAccount Token Hardening | 7 points
+
+|                     |                                              |
+| ------------------- | -------------------------------------------- |
+| **Points**          | 7                                            |
+| **CKS Domain**      | Cluster Hardening                            |
+| **CKS Weight**      | 15%                                          |
+| **Namespace**       | `sa-lab`                                     |
+| **Resources**       | ServiceAccounts, Deployment `token-app`      |
+| **File to create**  | -                                            |
+
+### Task
+
+The Deployment `token-app` in `sa-lab` runs with the `default` ServiceAccount
+and gets an API token mounted, but it never talks to the Kubernetes API.
+
+1. Make sure Pods that use the `default` ServiceAccount in `sa-lab` do not get
+   a token mounted automatically.
+2. Create a ServiceAccount `token-app-sa` in `sa-lab` and make `token-app` use
+   it.
+3. The `token-app` Pods must not have a ServiceAccount token mounted, and must
+   be Running.
+
+---
+
+## Question 13 | Restrict API Access | 7 points
+
+|                     |                                              |
+| ------------------- | -------------------------------------------- |
+| **Points**          | 7                                            |
+| **CKS Domain**      | Cluster Hardening                            |
+| **CKS Weight**      | 15%                                          |
+| **Namespace**       | `ci`                                         |
+| **Resources**       | ClusterRoleBindings, Role, RoleBinding       |
+| **File to create**  | -                                            |
+
+### Task
+
+A security review found two problems with access to the Kubernetes API:
+
+- Anonymous requests can read resources in the cluster.
+- The ServiceAccount `ci-bot` in namespace `ci` has `cluster-admin` rights.
+
+Fix both:
+
+1. Remove the access of anonymous users. Do not change any `system:` binding.
+2. Remove the `cluster-admin` access of `ci-bot`. Then give it only the verbs
+   `get`, `list`, `watch`, `create`, `update`, `patch` and `delete` on
+   `deployments` in namespace `ci`, with a Role and a RoleBinding named
+   `ci-deployer`.
+
+---
+
+## Question 14 | Minimize Host OS Footprint | 7 points
+
+|                     |                                              |
+| ------------------- | -------------------------------------------- |
+| **Points**          | 7                                            |
+| **CKS Domain**      | System Hardening                             |
+| **CKS Weight**      | 10%                                          |
+| **Namespace**       | -                                            |
+| **File to create**  | `./exam/course/14/service.txt`               |
+
+### Task
+
+A process on the worker node `cks-dojo-m02`
+(`minikube ssh -p cks-dojo -n cks-dojo-m02`) listens on TCP port `9999`. The
+node does not need it.
+
+1. Find the systemd service that starts this process.
+2. Stop the service and make sure it does not start again after a reboot.
+3. Delete the binary that the service runs.
+4. Write the name of the service unit (for example `foo.service`) to
+   `./exam/course/14/service.txt`.
+
+---
+
+## Question 15 | Secrets as Volumes | 5 points
+
+|                     |                                              |
+| ------------------- | -------------------------------------------- |
+| **Points**          | 5                                            |
+| **CKS Domain**      | Minimize Microservice Vulnerabilities        |
+| **CKS Weight**      | 20%                                          |
+| **Namespace**       | `secret-lab`                                 |
+| **Resources**       | Secret `db-credentials`, Deployment `db-client` |
+| **File to create**  | `./exam/course/15/password.txt`              |
+
+### Task
+
+The Deployment `db-client` in `secret-lab` reads the Secret `db-credentials`
+into environment variables. Environment variables can leak into logs and crash
+dumps.
+
+1. Write the decoded value of the key `password` of the Secret
+   `db-credentials` to `./exam/course/15/password.txt`.
+2. Change `db-client` so that no container gets a value of the Secret through
+   an environment variable.
+3. Mount the Secret `db-credentials` read-only at `/etc/db-credentials` in the
+   container instead. The Pod must be Running.
+
+---
+
+## Question 16 | Static Analysis of Dockerfile and Manifest | 7 points
+
+|                     |                                              |
+| ------------------- | -------------------------------------------- |
+| **Points**          | 7                                            |
+| **CKS Domain**      | Supply Chain Security                        |
+| **CKS Weight**      | 20%                                          |
+| **Namespace**       | -                                            |
+| **Files to change** | `./exam/course/16/Dockerfile`, `./exam/course/16/deployment.yaml` |
+
+### Task
+
+Do a manual static analysis of the two files in `./exam/course/16/`.
+
+1. `Dockerfile` has two security issues. Fix them. If you need a user, use
+   `nobody` (UID 65534).
+2. `deployment.yaml` has two security issues. Fix them.
+
+Only change or delete lines. Do not add lines, and do not change the base
+image, the container image or the command. You do not need to build the image
+or apply the manifest.
+
+---
+
+## Question 17 | Permitted Image Registries | 8 points
+
+|                     |                                              |
+| ------------------- | -------------------------------------------- |
+| **Points**          | 8                                            |
+| **CKS Domain**      | Supply Chain Security                        |
+| **CKS Weight**      | 20%                                          |
+| **Namespace**       | `registry-lab`                               |
+| **Resources**       | ValidatingAdmissionPolicy, ValidatingAdmissionPolicyBinding |
+| **File to create**  | `./exam/course/17/policy.yaml`               |
+
+### Task
+
+In namespace `registry-lab`, Pods may only use images from the registry
+`registry.k8s.io`.
+
+1. Create a ValidatingAdmissionPolicy named `allowed-registries` that rejects
+   a Pod if one of its containers uses an image that does not start with
+   `registry.k8s.io/`.
+2. Create a ValidatingAdmissionPolicyBinding named
+   `allowed-registries-binding` that enforces (denies) the policy only in
+   namespace `registry-lab`.
+3. Save both objects to `./exam/course/17/policy.yaml`.
+
+Other namespaces must not be affected.
+
+---
+
+## Question 18 | SBOM | 6 points
+
+|                     |                                              |
+| ------------------- | -------------------------------------------- |
+| **Points**          | 6                                            |
+| **CKS Domain**      | Supply Chain Security                        |
+| **CKS Weight**      | 20%                                          |
+| **Namespace**       | -                                            |
+| **Files to create** | `./exam/course/18/sbom.spdx.json`, `./exam/course/18/busybox-version.txt` |
+
+### Task
+
+1. Create a Software Bill of Materials (SBOM) in SPDX JSON format for the
+   image `alpine:3.20.3`. Save it to `./exam/course/18/sbom.spdx.json`. Use
+   `trivy` or `bom`.
+2. Find the version of the package `busybox` in this SBOM. Write only the
+   version string (for example `1.2.3-r4`) to
+   `./exam/course/18/busybox-version.txt`.
+
+---
+
+## Question 19 | Investigate a Suspicious Process | 7 points
+
+|                     |                                              |
+| ------------------- | -------------------------------------------- |
+| **Points**          | 7                                            |
+| **CKS Domain**      | Monitoring, Logging and Runtime Security     |
+| **CKS Weight**      | 20%                                          |
+| **Namespace**       | `runtime-lab`                                |
+| **Resources**       | Deployments `api-gateway`, `report-worker`, `cache-sync` |
+| **File to create**  | `./exam/course/19/deployment.txt`            |
+
+### Task
+
+One of the three Deployments in `runtime-lab` is compromised: its container
+reads the file `/etc/shadow` again and again.
+
+1. Find the Deployment. You can use Falco (Question 11), `crictl` or `ps` on
+   the nodes, or any other method.
+2. Scale that Deployment to 0 replicas. Do not delete it, and do not change
+   the other two Deployments.
+3. Write the name of the Deployment to `./exam/course/19/deployment.txt`.
+
+---
+
+## Question 20 | Container Immutability | 7 points
+
+|                     |                                              |
+| ------------------- | -------------------------------------------- |
+| **Points**          | 7                                            |
+| **CKS Domain**      | Monitoring, Logging and Runtime Security     |
+| **CKS Weight**      | 20%                                          |
+| **Namespace**       | `immutable-lab`                              |
+| **Resources**       | Deployment `nginx-immutable`                 |
+| **File to create**  | -                                            |
+
+### Task
+
+Make the container of the Deployment `nginx-immutable` in `immutable-lab`
+immutable at runtime:
+
+1. Set `readOnlyRootFilesystem: true` on the container.
+2. nginx must still run and serve its start page on port 80. Give it writable
+   `emptyDir` volumes only for the paths it must write to.
+
+---

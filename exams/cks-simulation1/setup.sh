@@ -88,6 +88,43 @@ for node in "$MINIKUBE_PROFILE" "${MINIKUBE_PROFILE}-m02"; do
 	minikube cp -p "$MINIKUBE_PROFILE" "$SECCOMP_PROFILE" "${node}:/var/lib/kubelet/seccomp/profiles/deny-chmod.json"
 done
 
+# --- Question 12: sa-lab workload that uses the default ServiceAccount ---
+"${KCTL[@]}" apply -f "$EXAM_DIR/manifests/setup/q12-sa-lab.yaml"
+
+# --- Question 13: over-privileged anonymous user and ci-bot ServiceAccount ---
+# Both bindings are the intentional misconfiguration. Re-creating them on each
+# setup restores the unsolved state.
+"${KCTL[@]}" -n ci create serviceaccount ci-bot --dry-run=client -o yaml | "${KCTL[@]}" apply -f -
+"${KCTL[@]}" create clusterrolebinding ci-bot-admin --clusterrole=cluster-admin \
+	--serviceaccount=ci:ci-bot --dry-run=client -o yaml | "${KCTL[@]}" apply -f -
+"${KCTL[@]}" create clusterrolebinding anonymous-view --clusterrole=view \
+	--user=system:anonymous --dry-run=client -o yaml | "${KCTL[@]}" apply -f -
+
+# --- Question 14: unneeded listener service on the worker node ---
+# The binary is a renamed copy of socat, so `ss -ltnp` shows "cks-telemetry".
+minikube cp -p "$MINIKUBE_PROFILE" "$EXAM_DIR/manifests/setup/q14-cks-telemetry.service" \
+	"${WORKER_NODE}:/etc/systemd/system/cks-telemetry.service"
+minikube ssh -p "$MINIKUBE_PROFILE" -n "$WORKER_NODE" -- \
+	"sudo install -m 0755 /usr/bin/socat /usr/local/bin/cks-telemetry && sudo systemctl daemon-reload && sudo systemctl enable --now cks-telemetry.service"
+
+# --- Question 15: Secret exposed as environment variables ---
+"${KCTL[@]}" apply -f "$EXAM_DIR/manifests/setup/q15-secret-lab.yaml"
+
+# --- Question 16: Dockerfile and manifest for static analysis ---
+# Copy only missing files, so a setup without --reset keeps earlier answers,
+# like the other answer files in exam/course/.
+for f in Dockerfile deployment.yaml; do
+	if [ ! -f "$REPO_ROOT/exam/course/16/$f" ]; then
+		cp "$EXAM_DIR/templates/q16/$f" "$REPO_ROOT/exam/course/16/$f"
+	fi
+done
+
+# --- Question 19: three workloads, one of them reads /etc/shadow ---
+"${KCTL[@]}" apply -f "$EXAM_DIR/manifests/setup/q19-runtime-lab.yaml"
+
+# --- Question 20: nginx with a writable root filesystem ---
+"${KCTL[@]}" apply -f "$EXAM_DIR/manifests/setup/q20-immutable-lab.yaml"
+
 # === END QUESTION SEED RESOURCES ===
 
 echo "Setup complete."

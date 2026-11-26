@@ -158,7 +158,7 @@ come from screenshots or are unknown.
 
 | Topic               | Real exam                                                                              | Status           | cks-dojo                                                 |
 | ------------------- | -------------------------------------------------------------------------------------- | ---------------- | -------------------------------------------------------- |
-| Tasks               | 15 to 20                                                                               | Confirmed        | 11                                                       |
+| Tasks               | 15 to 20                                                                               | Confirmed        | 20                                                       |
 | Pass score          | 67%                                                                                    | Confirmed        | `exam.conf` says 66%                                     |
 | Points per task     | Unknown                                                                                | Not confirmed    | Shown, from `questions.md`                               |
 | Navigation          | Task dropdown, next arrow, "Flag this to return to later", "I am satisfied, next"      | Screenshots only | Dropdown, Previous, Next, flag                           |
@@ -176,10 +176,20 @@ real exam. The timer text matches. The bar look comes from screenshots.
 
 ## What's here
 
-- `exams/cks-simulation1/` - 11 questions across all six CKS curriculum domains
-  (Cluster Setup, Cluster Hardening, System Hardening, Minimize Microservice
-  Vulnerabilities, Supply Chain Security, Monitoring/Logging/Runtime Security).
-  92 points total, ~66% (61 points) to pass.
+- `exams/cks-simulation1/` - 20 questions across all six CKS curriculum domains.
+  153 points total, ~66% (101 points) to pass. The points per domain follow
+  the weights of the CKS curriculum v1.37
+  (https://github.com/cncf/curriculum). `ui/internal/exam/questions_test.go`
+  checks this within 2 percentage points.
+
+  | Domain                                   | Weight | Questions          | Points | Share |
+  | ---------------------------------------- | ------ | ------------------ | ------ | ----- |
+  | Cluster Setup                            | 15%    | 1, 2, 6            | 24     | 15.7% |
+  | Cluster Hardening                        | 15%    | 3, 12, 13          | 22     | 14.4% |
+  | System Hardening                         | 10%    | 4, 14              | 15     | 9.8%  |
+  | Minimize Microservice Vulnerabilities    | 20%    | 7, 8, 10, 15       | 31     | 20.3% |
+  | Supply Chain Security                    | 20%    | 9, 16, 17, 18      | 31     | 20.3% |
+  | Monitoring, Logging and Runtime Security | 20%    | 5, 11, 19, 20      | 30     | 19.6% |
 - `scripts/lib/common.sh` - shared print/scoring helpers used by every exam.
 - `ui/` - source of the exam UI: a Go server with the embedded frontend in
   `ui/web/`. The build output goes to `bin/` (git-ignored).

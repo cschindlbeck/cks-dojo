@@ -8,8 +8,8 @@ any other minikube profile you may already have running.
 - `kubectl`
 - `minikube` (>= 1.30)
 - `helm` (for deploying Falco in question 11)
-- `trivy` CLI (for question 9): `brew install trivy` or see https://aquasecurity.github.io/trivy/
-- `jq` (for question 2's NetworkPolicy scoring): `brew install jq` or see https://jqlang.org/
+- `trivy` CLI (for questions 9 and 18): `brew install trivy` or see https://aquasecurity.github.io/trivy/
+- `jq` (used by the scoring of several questions): `brew install jq` or see https://jqlang.org/
 
 `kube-bench` (question 6) runs as a Kubernetes Job using the official
 `aquasec/kube-bench` image, no local install needed.

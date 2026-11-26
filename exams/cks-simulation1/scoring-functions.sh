@@ -472,4 +472,367 @@ score_q11() {
 	echo "  Question 11 score: $score / 8"
 }
 
+score_q12() {
+	print_header "Question 12 | ServiceAccount Token Hardening (7 points)"
+	local score=0
+	local ns="sa-lab"
+
+	local default_automount
+	default_automount=$("${KCTL[@]}" -n "$ns" get serviceaccount default -o jsonpath='{.automountServiceAccountToken}' 2>/dev/null)
+	check_criterion "default ServiceAccount in $ns has automountServiceAccountToken: false" \
+		"$([ "$default_automount" = "false" ] && echo true || echo false)" && ((score += 2))
+
+	local sa_name
+	sa_name=$("${KCTL[@]}" -n "$ns" get deploy token-app -o jsonpath='{.spec.template.spec.serviceAccountName}' 2>/dev/null)
+	local sa_exists="false"
+	"${KCTL[@]}" -n "$ns" get serviceaccount token-app-sa >/dev/null 2>&1 && sa_exists="true"
+	local uses_sa="false"
+	[ "$sa_name" = "token-app-sa" ] && [ "$sa_exists" = "true" ] && uses_sa="true"
+	check_criterion "Deployment token-app uses ServiceAccount token-app-sa" "$uses_sa" && ((score += 2))
+
+	local pod
+	pod=$("${KCTL[@]}" -n "$ns" get pods -l app=token-app --field-selector=status.phase=Running \
+		--sort-by=.metadata.creationTimestamp -o jsonpath='{.items[-1:].metadata.name}' 2>/dev/null)
+	local pod_running="false"
+	[ -n "$pod" ] && pod_running="true"
+	# The seeded pod already runs, so this counts only after the change.
+	if check_criterion "token-app pod is Running" "$pod_running" && [ "$uses_sa" = "true" ]; then
+		((score += 1))
+	fi
+
+	# Check the live pod, not only the spec: the token mount comes from the
+	# ServiceAccount or the pod spec, and both must allow it to be absent.
+	# Only a running pod can show the absence, so this needs pod_running.
+	local no_token="false"
+	if [ "$pod_running" = "true" ] &&
+		! "${KCTL[@]}" -n "$ns" exec "$pod" -- test -e /var/run/secrets/kubernetes.io/serviceaccount/token >/dev/null 2>&1 &&
+		"${KCTL[@]}" -n "$ns" exec "$pod" -- true >/dev/null 2>&1; then
+		no_token="true"
+	fi
+	check_criterion "No ServiceAccount token is mounted in the token-app pod" "$no_token" && ((score += 2))
+
+	Q12_SCORE=$score
+	echo "  Question 12 score: $score / 7"
+}
+
+score_q13() {
+	print_header "Question 13 | Restrict API Access (7 points)"
+	local score=0
+	local bot="system:serviceaccount:ci:ci-bot"
+
+	# `kubectl auth can-i --as=system:anonymous` fails: the anonymous user may
+	# not create a SelfSubjectAccessReview. A SubjectAccessReview sent with the
+	# admin context asks the same question and returns a real answer.
+	local anon_allowed
+	anon_allowed=$(
+		"${KCTL[@]}" create -o jsonpath='{.status.allowed}' -f - 2>/dev/null <<'SAR'
+apiVersion: authorization.k8s.io/v1
+kind: SubjectAccessReview
+spec:
+  user: system:anonymous
+  groups: ["system:unauthenticated"]
+  resourceAttributes:
+    namespace: default
+    verb: list
+    resource: pods
+SAR
+	)
+	local anon_blocked="false"
+	[ "$anon_allowed" = "false" ] && anon_blocked="true"
+	check_criterion "Anonymous users cannot list pods" "$anon_blocked" && ((score += 2))
+
+	local can_deploy="false"
+	[ "$("${KCTL[@]}" auth can-i create deployments.apps -n ci --as="$bot" 2>/dev/null)" = "yes" ] && can_deploy="true"
+	local not_admin="false"
+	[ "$("${KCTL[@]}" auth can-i create clusterrolebindings --as="$bot" 2>/dev/null)" = "no" ] &&
+		[ "$("${KCTL[@]}" auth can-i get secrets -n kube-system --as="$bot" 2>/dev/null)" = "no" ] && not_admin="true"
+
+	# The seeded cluster-admin binding already allows deployments, so this
+	# counts only once ci-bot is no longer cluster-admin.
+	if check_criterion "ci-bot can create deployments in ci" "$can_deploy" && [ "$not_admin" = "true" ]; then
+		((score += 2))
+	fi
+
+	# "Cannot" checks only count when ci-bot still has the access it needs, so
+	# deleting every binding does not earn them.
+	if check_criterion "ci-bot is no longer cluster-admin" "$not_admin" && [ "$can_deploy" = "true" ]; then
+		((score += 2))
+	fi
+
+	local scoped="false"
+	[ "$("${KCTL[@]}" auth can-i create deployments.apps -n default --as="$bot" 2>/dev/null)" = "no" ] &&
+		[ "$("${KCTL[@]}" auth can-i get secrets -n ci --as="$bot" 2>/dev/null)" = "no" ] && scoped="true"
+	if check_criterion "ci-bot has no access outside deployments in ci" "$scoped" && [ "$can_deploy" = "true" ]; then
+		((score += 1))
+	fi
+
+	Q13_SCORE=$score
+	echo "  Question 13 score: $score / 7"
+}
+
+score_q14() {
+	print_header "Question 14 | Minimize Host OS Footprint (7 points)"
+	local score=0
+	local node="${MINIKUBE_PROFILE}-m02"
+
+	# Each check needs a positive answer from the node, so an unreachable node
+	# does not look like "service removed".
+	local listeners
+	listeners=$(minikube ssh -p "$MINIKUBE_PROFILE" -n "$node" -- "sudo ss -Hltn && echo SS_OK" 2>/dev/null | tr -d '\r')
+	local port_closed="false"
+	if grep -q SS_OK <<<"$listeners" && ! grep -qE '[:.]9999[[:space:]]' <<<"$listeners"; then
+		port_closed="true"
+	fi
+	check_criterion "Nothing listens on TCP port 9999 on $node" "$port_closed" && ((score += 2))
+
+	local enabled
+	enabled=$(minikube ssh -p "$MINIKUBE_PROFILE" -n "$node" -- \
+		"systemctl is-enabled cks-telemetry.service 2>/dev/null; echo STATE_OK" 2>/dev/null | tr -d '\r')
+	local disabled="false"
+	if grep -q STATE_OK <<<"$enabled" && ! grep -qx "enabled" <<<"$enabled"; then
+		disabled="true"
+	fi
+	check_criterion "cks-telemetry.service is not enabled" "$disabled" && ((score += 2))
+
+	local binary_gone
+	binary_gone=$(minikube ssh -p "$MINIKUBE_PROFILE" -n "$node" -- \
+		"test -e /usr/local/bin/cks-telemetry && echo present || echo absent" 2>/dev/null | tr -d '\r')
+	check_criterion "Binary /usr/local/bin/cks-telemetry is deleted" \
+		"$([ "$binary_gone" = "absent" ] && echo true || echo false)" && ((score += 2))
+
+	local named="false"
+	grep -qw "cks-telemetry" "$LOCAL_EXAM_DIR/14/service.txt" 2>/dev/null && named="true"
+	check_criterion "Service name saved to exam/course/14/service.txt" "$named" && ((score += 1))
+
+	Q14_SCORE=$score
+	echo "  Question 14 score: $score / 7"
+}
+
+score_q15() {
+	print_header "Question 15 | Secrets as Volumes (5 points)"
+	local score=0
+	local ns="secret-lab"
+
+	local expected saved
+	expected=$("${KCTL[@]}" -n "$ns" get secret db-credentials -o jsonpath='{.data.password}' 2>/dev/null | base64 -d 2>/dev/null)
+	saved=$({ tr -d '\r\n' <"$LOCAL_EXAM_DIR/15/password.txt"; } 2>/dev/null)
+	check_criterion "Decoded password saved to exam/course/15/password.txt" \
+		"$([ -n "$expected" ] && [ "$saved" = "$expected" ] && echo true || echo false)" && ((score += 1))
+
+	local deploy_json
+	deploy_json=$("${KCTL[@]}" -n "$ns" get deploy db-client -o json 2>/dev/null)
+
+	local no_env="false"
+	[ -n "$deploy_json" ] && jq -e '[.spec.template.spec.containers[]
+		| ((.env // [])[] | select(.valueFrom.secretKeyRef)), ((.envFrom // [])[] | select(.secretRef))]
+		| length == 0' <<<"$deploy_json" >/dev/null 2>&1 && no_env="true"
+	check_criterion "db-client no longer reads the Secret into environment variables" "$no_env" && ((score += 2))
+
+	local mounted="false"
+	[ -n "$deploy_json" ] && jq -e '.spec.template.spec as $s
+		| [$s.volumes[]? | select(.secret.secretName == "db-credentials") | .name] as $vols
+		| [$s.containers[].volumeMounts[]? | select(.mountPath == "/etc/db-credentials" and .readOnly == true
+			and (.name as $n | $vols | index($n)))] | length > 0' <<<"$deploy_json" >/dev/null 2>&1 && mounted="true"
+	check_criterion "Secret db-credentials is mounted read-only at /etc/db-credentials" "$mounted" && ((score += 1))
+
+	local pod file_ok="false"
+	pod=$("${KCTL[@]}" -n "$ns" get pods -l app=db-client --field-selector=status.phase=Running \
+		--sort-by=.metadata.creationTimestamp -o jsonpath='{.items[-1:].metadata.name}' 2>/dev/null)
+	[ -n "$pod" ] && "${KCTL[@]}" -n "$ns" exec "$pod" -- test -s /etc/db-credentials/password >/dev/null 2>&1 && file_ok="true"
+	check_criterion "Running db-client pod sees /etc/db-credentials/password" "$file_ok" && ((score += 1))
+
+	Q15_SCORE=$score
+	echo "  Question 15 score: $score / 5"
+}
+
+score_q16() {
+	print_header "Question 16 | Static Analysis of Dockerfile and Manifest (7 points)"
+	local score=0
+	local dockerfile="$LOCAL_EXAM_DIR/16/Dockerfile"
+	local manifest="$LOCAL_EXAM_DIR/16/deployment.yaml"
+
+	# The unchanged lines must still be there, so deleting the file or most
+	# of it does not count as a fix.
+	local intact="false"
+	if [ -f "$dockerfile" ] && grep -qx 'FROM alpine:3.20' "$dockerfile" &&
+		grep -qF 'CMD ["/usr/local/bin/run.sh"]' "$dockerfile"; then
+		intact="true"
+	fi
+
+	local no_secret="false"
+	[ "$intact" = "true" ] && ! grep -qE 'API_TOKEN|s3cr3t' "$dockerfile" && no_secret="true"
+	check_criterion "Dockerfile has no hard-coded credential" "$no_secret" && ((score += 2))
+
+	local last_user=""
+	[ "$intact" = "true" ] && last_user=$(grep -iE '^[[:space:]]*USER[[:space:]]' "$dockerfile" | tail -n1 | awk '{print $2}')
+	check_criterion "Dockerfile runs as user nobody (65534)" \
+		"$(case "$last_user" in nobody | 65534 | nobody:* | 65534:*) echo true ;; *) echo false ;; esac)" && ((score += 2))
+
+	local manifest_json
+	manifest_json=$("${KCTL[@]}" create --dry-run=client -o json -f "$manifest" 2>/dev/null)
+	local valid="false"
+	[ -n "$manifest_json" ] && jq -e '.kind == "Deployment" and .metadata.name == "static-app"
+		and .spec.template.spec.containers[0].image == "busybox:1.36"' <<<"$manifest_json" >/dev/null 2>&1 && valid="true"
+	local no_privileged="false"
+	[ "$valid" = "true" ] && jq -e '[.spec.template.spec.containers[].securityContext.privileged] | all(. != true)' \
+		<<<"$manifest_json" >/dev/null 2>&1 && no_privileged="true"
+	check_criterion "deployment.yaml has no privileged container" "$no_privileged" && ((score += 1))
+
+	local no_host_pid="false"
+	[ "$valid" = "true" ] && jq -e '.spec.template.spec.hostPID != true' <<<"$manifest_json" >/dev/null 2>&1 && no_host_pid="true"
+	check_criterion "deployment.yaml does not share the host PID namespace" "$no_host_pid" && ((score += 1))
+
+	# The seeded file is already valid, so this counts only with both fixes.
+	if check_criterion "deployment.yaml is still a valid Deployment static-app" "$valid" &&
+		[ "$no_privileged" = "true" ] && [ "$no_host_pid" = "true" ]; then
+		((score += 1))
+	fi
+
+	Q16_SCORE=$score
+	echo "  Question 16 score: $score / 7"
+}
+
+score_q17() {
+	print_header "Question 17 | Permitted Image Registries (8 points)"
+	local score=0
+	local ns="registry-lab"
+
+	local policy_ok="false"
+	"${KCTL[@]}" get validatingadmissionpolicy allowed-registries >/dev/null 2>&1 && policy_ok="true"
+	check_criterion "ValidatingAdmissionPolicy allowed-registries exists" "$policy_ok" && ((score += 1))
+
+	local binding_ok="false"
+	"${KCTL[@]}" get validatingadmissionpolicybinding allowed-registries-binding -o json 2>/dev/null |
+		jq -e '.spec.policyName == "allowed-registries" and (.spec.validationActions | index("Deny"))' >/dev/null 2>&1 &&
+		binding_ok="true"
+	check_criterion "Binding allowed-registries-binding denies with that policy" "$binding_ok" && ((score += 1))
+
+	# Server-side dry-run runs admission, so nothing is created.
+	local denied_out
+	denied_out=$("${KCTL[@]}" -n "$ns" run q17-denied --image=nginx:1.25-alpine --restart=Never --dry-run=server 2>&1)
+	local denied="false"
+	grep -qi "ValidatingAdmissionPolicy" <<<"$denied_out" && denied="true"
+	check_criterion "A pod with a docker.io image is denied in $ns" "$denied" && ((score += 2))
+
+	# The allow checks only count when the policy denies something, so an
+	# empty cluster does not earn them.
+	local allowed="false"
+	"${KCTL[@]}" -n "$ns" run q17-allowed --image=registry.k8s.io/pause:3.10 --restart=Never --dry-run=server >/dev/null 2>&1 &&
+		allowed="true"
+	if check_criterion "A pod with a registry.k8s.io image is allowed in $ns" "$allowed" && [ "$denied" = "true" ]; then
+		((score += 2))
+	fi
+
+	local other_ns="false"
+	"${KCTL[@]}" -n default run q17-other --image=nginx:1.25-alpine --restart=Never --dry-run=server >/dev/null 2>&1 &&
+		other_ns="true"
+	if check_criterion "Other namespaces are not affected" "$other_ns" && [ "$denied" = "true" ]; then
+		((score += 1))
+	fi
+
+	local saved="false"
+	grep -q "ValidatingAdmissionPolicyBinding" "$LOCAL_EXAM_DIR/17/policy.yaml" 2>/dev/null &&
+		grep -qE "kind:[[:space:]]*ValidatingAdmissionPolicy[[:space:]]*$" "$LOCAL_EXAM_DIR/17/policy.yaml" && saved="true"
+	check_criterion "Policy and binding saved to exam/course/17/policy.yaml" "$saved" && ((score += 1))
+
+	Q17_SCORE=$score
+	echo "  Question 17 score: $score / 8"
+}
+
+score_q18() {
+	print_header "Question 18 | SBOM (6 points)"
+	local score=0
+	local sbom="$LOCAL_EXAM_DIR/18/sbom.spdx.json"
+
+	local is_spdx="false"
+	jq -e '.spdxVersion | startswith("SPDX-")' "$sbom" >/dev/null 2>&1 && is_spdx="true"
+	check_criterion "SPDX JSON SBOM saved to exam/course/18/sbom.spdx.json" "$is_spdx" && ((score += 2))
+
+	local for_image="false"
+	[ "$is_spdx" = "true" ] && jq -e 'tostring | test("alpine:3\\.20\\.3")' "$sbom" >/dev/null 2>&1 && for_image="true"
+	check_criterion "SBOM describes alpine:3.20.3" "$for_image" && ((score += 1))
+
+	local expected=""
+	[ "$is_spdx" = "true" ] && expected=$(jq -r '[.packages[] | select(.name == "busybox") | .versionInfo][0] // empty' "$sbom" 2>/dev/null)
+	check_criterion "SBOM lists the busybox package" "$([ -n "$expected" ] && echo true || echo false)" && ((score += 1))
+
+	local answer
+	answer=$({ tr -d '\r\n[:space:]' <"$LOCAL_EXAM_DIR/18/busybox-version.txt"; } 2>/dev/null)
+	check_criterion "busybox version saved to exam/course/18/busybox-version.txt" \
+		"$([ -n "$expected" ] && [ "$answer" = "$expected" ] && echo true || echo false)" && ((score += 2))
+
+	Q18_SCORE=$score
+	echo "  Question 18 score: $score / 6"
+}
+
+score_q19() {
+	print_header "Question 19 | Investigate a Suspicious Process (7 points)"
+	local score=0
+	local ns="runtime-lab"
+
+	local bad_replicas
+	bad_replicas=$("${KCTL[@]}" -n "$ns" get deploy cache-sync -o jsonpath='{.spec.replicas}' 2>/dev/null)
+	local stopped="false"
+	[ "$bad_replicas" = "0" ] && stopped="true"
+	check_criterion "Deployment cache-sync is scaled to 0" "$stopped" && ((score += 3))
+
+	# Only counts with the right answer, so scaling everything down or doing
+	# nothing does not earn it.
+	local others_ok="true"
+	for d in api-gateway report-worker; do
+		[ "$("${KCTL[@]}" -n "$ns" get deploy "$d" -o jsonpath='{.status.availableReplicas}' 2>/dev/null)" = "1" ] || others_ok="false"
+	done
+	if check_criterion "api-gateway and report-worker still run" "$others_ok" && [ "$stopped" = "true" ]; then
+		((score += 2))
+	fi
+
+	local named="false"
+	[ "$({ tr -d '\r\n[:space:]' <"$LOCAL_EXAM_DIR/19/deployment.txt"; } 2>/dev/null)" = "cache-sync" ] && named="true"
+	check_criterion "Deployment name saved to exam/course/19/deployment.txt" "$named" && ((score += 2))
+
+	Q19_SCORE=$score
+	echo "  Question 19 score: $score / 7"
+}
+
+score_q20() {
+	print_header "Question 20 | Container Immutability (7 points)"
+	local score=0
+	local ns="immutable-lab"
+
+	local ro
+	ro=$("${KCTL[@]}" -n "$ns" get deploy nginx-immutable -o jsonpath='{.spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem}' 2>/dev/null)
+	check_criterion "readOnlyRootFilesystem is true" "$([ "$ro" = "true" ] && echo true || echo false)" && ((score += 2))
+
+	local pod
+	pod=$("${KCTL[@]}" -n "$ns" get pods -l app=nginx-immutable --field-selector=status.phase=Running \
+		--sort-by=.metadata.creationTimestamp -o jsonpath='{.items[-1:].metadata.name}' 2>/dev/null)
+	local ready="false"
+	[ -n "$pod" ] && [ "$("${KCTL[@]}" -n "$ns" get pod "$pod" -o jsonpath='{.status.containerStatuses[0].ready}' 2>/dev/null)" = "true" ] &&
+		ready="true"
+	# The seeded pod already runs and serves, so these two count only with
+	# the read-only root filesystem in place.
+	if check_criterion "nginx-immutable pod is Running and ready" "$ready" && [ "$ro" = "true" ]; then
+		((score += 1))
+	fi
+
+	local serves="false"
+	[ "$ready" = "true" ] && "${KCTL[@]}" -n "$ns" exec "$pod" -- wget -q -T 5 -O- http://127.0.0.1/ 2>/dev/null |
+		grep -qi "welcome to nginx" && serves="true"
+	if check_criterion "nginx still serves its start page" "$serves" && [ "$ro" = "true" ]; then
+		((score += 2))
+	fi
+
+	# Checked in the live container: a write to the image filesystem must fail.
+	local write_blocked="false"
+	if [ "$ready" = "true" ] && [ "$ro" = "true" ]; then
+		local out
+		out=$("${KCTL[@]}" -n "$ns" exec "$pod" -- touch /usr/share/nginx/html/q20-test 2>&1)
+		grep -qi "read-only" <<<"$out" && write_blocked="true"
+	fi
+	check_criterion "Writes to the container root filesystem fail" "$write_blocked" && ((score += 2))
+
+	Q20_SCORE=$score
+	echo "  Question 20 score: $score / 7"
+}
+
 # === END SCORING FUNCTIONS ===

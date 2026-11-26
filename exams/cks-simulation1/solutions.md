@@ -1,6 +1,6 @@
 # CKS Simulation 1 - Solutions
 
-This document contains the solutions for all 11 questions in CKS Simulation 1.
+This document contains the solutions for all 20 questions in CKS Simulation 1.
 
 ---
 
@@ -460,3 +460,374 @@ real terminal: without a TTY no event is generated.
 
 ---
 
+## Question 12 | ServiceAccount Token Hardening
+
+**Solution:**
+
+```bash
+kubectl --context cks-dojo -n sa-lab patch serviceaccount default \
+  -p '{"automountServiceAccountToken": false}'
+
+kubectl --context cks-dojo -n sa-lab create serviceaccount token-app-sa
+
+kubectl --context cks-dojo -n sa-lab patch deployment token-app \
+  -p '{"spec":{"template":{"spec":{"serviceAccountName":"token-app-sa","automountServiceAccountToken":false}}}}'
+```
+
+Verify:
+
+```bash
+POD=$(kubectl --context cks-dojo -n sa-lab get pods -l app=token-app -o jsonpath='{.items[0].metadata.name}')
+kubectl --context cks-dojo -n sa-lab exec "$POD" -- ls /var/run/secrets/kubernetes.io/serviceaccount
+# expect: No such file or directory
+```
+
+**Explanation:** a new ServiceAccount mounts a token by default, so switching
+to `token-app-sa` alone does not remove the token. Set
+`automountServiceAccountToken: false` on the Pod spec (it wins over the
+ServiceAccount setting) or on `token-app-sa` too. Setting it on the `default`
+ServiceAccount protects every other Pod in the namespace that does not name a
+ServiceAccount.
+
+---
+
+## Question 13 | Restrict API Access
+
+**Solution:**
+
+Find the bindings:
+
+```bash
+kubectl --context cks-dojo get clusterrolebindings -o wide | grep -E 'anonymous|unauthenticated|ci-bot'
+# anonymous-view   ClusterRole/view            ...  system:anonymous
+# ci-bot-admin     ClusterRole/cluster-admin   ...  ci/ci-bot
+```
+
+`system:public-info-viewer` also binds `system:unauthenticated`. It is a
+`system:` default (version and health endpoints only), so keep it.
+
+```bash
+kubectl --context cks-dojo delete clusterrolebinding anonymous-view ci-bot-admin
+
+kubectl --context cks-dojo -n ci create role ci-deployer \
+  --verb=get,list,watch,create,update,patch,delete --resource=deployments.apps
+kubectl --context cks-dojo -n ci create rolebinding ci-deployer \
+  --role=ci-deployer --serviceaccount=ci:ci-bot
+```
+
+Verify:
+
+```bash
+kubectl --context cks-dojo auth can-i create deployments -n ci --as=system:serviceaccount:ci:ci-bot       # yes
+kubectl --context cks-dojo auth can-i create clusterrolebindings --as=system:serviceaccount:ci:ci-bot     # no
+kubectl --context cks-dojo auth can-i get secrets -n ci --as=system:serviceaccount:ci:ci-bot              # no
+```
+
+**Explanation:** `kubectl auth can-i --as=system:anonymous` does not work
+here: the anonymous user may not create the SelfSubjectAccessReview that
+`can-i` sends. Check the bindings instead, or send a SubjectAccessReview with
+your admin context. On a real cluster you can also turn anonymous requests off
+with `--anonymous-auth=false` on kube-apiserver, but this can break health
+checks that call the API without credentials.
+
+---
+
+## Question 14 | Minimize Host OS Footprint
+
+**Solution:**
+
+```bash
+minikube ssh -p cks-dojo -n cks-dojo-m02
+
+sudo ss -ltnp | grep 9999
+# LISTEN 0 5 0.0.0.0:9999 0.0.0.0:* users:(("cks-telemetry",pid=6266,fd=5))
+
+systemctl status 6266          # the PID from above shows the unit
+# ● cks-telemetry.service - CKS telemetry agent
+
+systemctl cat cks-telemetry.service | grep ExecStart
+# ExecStart=/usr/local/bin/cks-telemetry ...
+
+sudo systemctl disable --now cks-telemetry.service
+sudo rm /usr/local/bin/cks-telemetry
+exit
+```
+
+```bash
+echo cks-telemetry.service > ./exam/course/14/service.txt
+```
+
+**Explanation:** every service that listens on a port is attack surface.
+`systemctl stop` alone is not enough: the unit has `Restart=always` and is
+enabled, so it comes back after a reboot. `disable --now` stops it and removes
+the boot link. Deleting the binary makes sure nothing else can start it.
+
+---
+
+## Question 15 | Secrets as Volumes
+
+**Solution:**
+
+```bash
+kubectl --context cks-dojo -n secret-lab get secret db-credentials \
+  -o jsonpath='{.data.password}' | base64 -d > ./exam/course/15/password.txt
+```
+
+Edit the Deployment (`kubectl edit`, or the JSON patch below): remove the
+`env` entries that use `secretKeyRef`, and add a Secret volume.
+
+```bash
+kubectl --context cks-dojo -n secret-lab patch deployment db-client --type=json -p '[
+  {"op":"remove","path":"/spec/template/spec/containers/0/env"},
+  {"op":"add","path":"/spec/template/spec/volumes","value":[{"name":"db-credentials","secret":{"secretName":"db-credentials"}}]},
+  {"op":"add","path":"/spec/template/spec/containers/0/volumeMounts","value":[{"name":"db-credentials","mountPath":"/etc/db-credentials","readOnly":true}]}
+]'
+```
+
+The result in the Pod template:
+
+```yaml
+    spec:
+      containers:
+        - name: db-client
+          image: busybox:1.36
+          command: ["sleep", "3600"]
+          volumeMounts:
+            - name: db-credentials
+              mountPath: /etc/db-credentials
+              readOnly: true
+      volumes:
+        - name: db-credentials
+          secret:
+            secretName: db-credentials
+```
+
+**Explanation:** environment variables show up in `kubectl describe`-style
+debug output, in `/proc/<pid>/environ`, in crash dumps and in child
+processes. A Secret volume is a tmpfs file that only this container sees, and
+the kubelet updates it when the Secret changes.
+
+---
+
+## Question 16 | Static Analysis of Dockerfile and Manifest
+
+**Solution:**
+
+`./exam/course/16/Dockerfile`: delete the `ENV API_TOKEN=...` line and change
+`USER root` to `USER nobody`:
+
+```dockerfile
+FROM alpine:3.20
+RUN apk add --no-cache curl
+COPY run.sh /usr/local/bin/run.sh
+USER nobody
+CMD ["/usr/local/bin/run.sh"]
+```
+
+`./exam/course/16/deployment.yaml`: delete `hostPID: true` and change
+`privileged: true` to `privileged: false`:
+
+```yaml
+    spec:
+      containers:
+        - name: app
+          image: busybox:1.36
+          command: ["sleep", "3600"]
+          securityContext:
+            runAsUser: 1000
+            privileged: false
+```
+
+**Explanation:** an `ENV` value is stored in the image config, so everybody
+who can pull the image can read the token (`docker inspect`). Pass secrets at
+runtime instead. `USER root` makes the container run as root. In the
+manifest, `privileged: true` gives the container all capabilities and access
+to the host devices, and `hostPID: true` lets it see and signal every process
+on the node. Tools such as kubesec or KubeLinter report these issues too.
+
+---
+
+## Question 17 | Permitted Image Registries
+
+**Solution:**
+
+`./exam/course/17/policy.yaml`:
+
+```yaml
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: allowed-registries
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  validations:
+    - expression: >-
+        object.spec.containers.all(c, c.image.startsWith('registry.k8s.io/')) &&
+        (!has(object.spec.initContainers) ||
+         object.spec.initContainers.all(c, c.image.startsWith('registry.k8s.io/')))
+      message: "Only images from registry.k8s.io are allowed in this namespace."
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: allowed-registries-binding
+spec:
+  policyName: allowed-registries
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: registry-lab
+```
+
+```bash
+kubectl --context cks-dojo apply -f ./exam/course/17/policy.yaml
+```
+
+Verify with a server-side dry-run (it runs admission, but creates nothing):
+
+```bash
+kubectl --context cks-dojo -n registry-lab run t1 --image=nginx:1.25-alpine --dry-run=server
+# ... denied request: ValidatingAdmissionPolicy 'allowed-registries' ... denied request
+kubectl --context cks-dojo -n registry-lab run t2 --image=registry.k8s.io/pause:3.10 --dry-run=server
+# pod/t2 created (server dry run)
+```
+
+**Explanation:** ValidatingAdmissionPolicy (GA since Kubernetes 1.30) checks
+objects with CEL expressions inside kube-apiserver, without a webhook. The
+policy says what to check, the binding says where and how (`Deny`, `Warn` or
+`Audit`). Every namespace has the label `kubernetes.io/metadata.name`, so it
+selects exactly one namespace. A `startsWith` on the full `registry.k8s.io/`
+prefix with the slash also blocks look-alike hosts such as
+`registry.k8s.io.evil.com`. The ImagePolicyWebhook admission plugin is the
+older way to do this and needs an external webhook server.
+
+---
+
+## Question 18 | SBOM
+
+**Solution:**
+
+With trivy:
+
+```bash
+trivy image --format spdx-json --output ./exam/course/18/sbom.spdx.json alpine:3.20.3
+```
+
+Or with bom:
+
+```bash
+bom generate --image alpine:3.20.3 --format json --output ./exam/course/18/sbom.spdx.json
+```
+
+```bash
+jq -r '.packages[] | select(.name == "busybox") | .versionInfo' ./exam/course/18/sbom.spdx.json \
+  > ./exam/course/18/busybox-version.txt
+cat ./exam/course/18/busybox-version.txt
+# 1.36.1-r29
+```
+
+**Explanation:** an SBOM lists every package in an artifact with its version.
+When a new CVE comes out, you search the SBOMs for the affected package and
+version instead of scanning every image again. SPDX and CycloneDX are the two
+common formats. trivy and bom both write SPDX JSON.
+
+---
+
+## Question 19 | Investigate a Suspicious Process
+
+**Solution:**
+
+Option 1, Falco (installed in Question 11). Its default rule "Read sensitive
+file untrusted" fires when a process opens `/etc/shadow`:
+
+```bash
+kubectl --context cks-dojo -n monitoring logs -l app.kubernetes.io/name=falco -c falco --tail=-1 \
+  | grep /etc/shadow | tail -n3
+```
+
+The alert line names the container (ID and name). Map a container ID to its
+Pod with `crictl ps` on the node where the Falco pod that logged it runs.
+
+Option 2, look at what the containers run. All three run a script from a
+ConfigMap that hides its command in base64:
+
+```bash
+kubectl --context cks-dojo -n runtime-lab get cm -o yaml | grep 'echo '
+for c in api-gateway report-worker cache-sync; do
+  echo "$c: $(kubectl --context cks-dojo -n runtime-lab get cm "$c-script" -o jsonpath='{.data.start\.sh}' \
+    | grep -o 'echo [A-Za-z0-9+/=]*' | cut -d' ' -f2 | base64 -d)"
+done
+# cache-sync: cat /etc/shadow > /dev/null
+```
+
+Option 3, watch the processes on the nodes (`minikube ssh -p cks-dojo -n
+<node>`, then `ps -ef | grep shadow` a few times, and map the PID to a
+container with `crictl ps` and `crictl inspect`).
+
+Then:
+
+```bash
+kubectl --context cks-dojo -n runtime-lab scale deployment cache-sync --replicas=0
+echo cache-sync > ./exam/course/19/deployment.txt
+```
+
+**Explanation:** scaling to 0 stops the attack and keeps the Deployment, its
+ConfigMap and its history for the forensic analysis. Deleting it would destroy
+evidence.
+
+---
+
+## Question 20 | Container Immutability
+
+**Solution:**
+
+nginx writes to `/var/cache/nginx` (temp files) and `/var/run` (PID file).
+Give it `emptyDir` volumes for these two paths only:
+
+```bash
+kubectl --context cks-dojo -n immutable-lab patch deployment nginx-immutable --type=strategic -p '
+spec:
+  template:
+    spec:
+      containers:
+        - name: nginx
+          securityContext:
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - name: cache
+              mountPath: /var/cache/nginx
+            - name: run
+              mountPath: /var/run
+      volumes:
+        - name: cache
+          emptyDir: {}
+        - name: run
+          emptyDir: {}
+'
+kubectl --context cks-dojo -n immutable-lab rollout status deployment nginx-immutable
+```
+
+Verify:
+
+```bash
+kubectl --context cks-dojo -n immutable-lab exec deploy/nginx-immutable -- wget -qO- http://127.0.0.1/ | head -4
+kubectl --context cks-dojo -n immutable-lab exec deploy/nginx-immutable -- touch /usr/share/nginx/html/x
+# touch: /usr/share/nginx/html/x: Read-only file system
+```
+
+If the Pod crashes, read its logs: nginx names the path it cannot write
+(`mkdir() "/var/cache/nginx/client_temp" failed (30: Read-only file system)`).
+
+**Explanation:** with a read-only root filesystem an attacker cannot change
+binaries or configuration inside the running container or drop tools into it.
+The few paths that must stay writable are `emptyDir` volumes, which live only
+as long as the Pod.
+
+---

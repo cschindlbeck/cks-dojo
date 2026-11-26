@@ -365,8 +365,8 @@ func TestExamPayload(t *testing.T) {
 		p.TotalPoints != ex.Config.TotalPoints || p.PassingPercentage != ex.Config.PassingPercentage {
 		t.Fatalf("metadata: %+v", p)
 	}
-	if len(p.Questions) != 11 {
-		t.Fatalf("questions = %d, want 11", len(p.Questions))
+	if len(p.Questions) != 20 {
+		t.Fatalf("questions = %d, want 20", len(p.Questions))
 	}
 	for i, q := range p.Questions {
 		want := ex.Questions[i]
