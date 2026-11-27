@@ -14,7 +14,8 @@ remove_falco() {
 		list=$(helm --kube-context "$ctx" list -A --deployed --failed --pending -o json)
 		list=$(jq -r '.[] | select(.chart | test("^falco-[0-9]")) | "\(.namespace) \(.name)"' <<<"$list")
 		while read -r ns name; do
-			[ -n "$name" ] && [ "$ns" != "$keep" ] || continue
+			[ -n "$name" ] || continue
+			[ "$ns" != "$keep" ] || continue
 			echo "  Removing Falco release '$name' in namespace '$ns'..."
 			helm --kube-context "$ctx" -n "$ns" uninstall "$name" --wait
 		done <<<"$list"
@@ -22,7 +23,8 @@ remove_falco() {
 	list=$(kubectl --context "$ctx" get daemonsets -A -l app.kubernetes.io/name=falco \
 		-o jsonpath='{range .items[*]}{.metadata.namespace}{" "}{.metadata.name}{"\n"}{end}')
 	while read -r ns name; do
-		[ -n "$name" ] && [ "$ns" != "$keep" ] || continue
+		[ -n "$name" ] || continue
+		[ "$ns" != "$keep" ] || continue
 		echo "  Removing Falco DaemonSet '$name' in namespace '$ns'..."
 		kubectl --context "$ctx" -n "$ns" delete daemonset "$name" --wait
 	done <<<"$list"
