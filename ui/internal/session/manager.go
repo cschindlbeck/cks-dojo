@@ -172,7 +172,8 @@ func Open(o Options, questions int) (*Manager, error) {
 		m.cancel()
 		return nil, err
 	}
-	if st.Status == StatusEnded && st.Result != nil && st.Result.Failure == interruptedFailure {
+	hidden := st.Mode == ModeStrict && !st.ResultRevealed
+	if st.Status == StatusEnded && st.Result != nil && st.Result.Failure == interruptedFailure && !hidden {
 		m.logf("The last scoring run was interrupted. Use \"Retry scoring\".")
 	}
 	if st.Mode == ModeStrict && st.Status == StatusRunning && remaining(st, m.clock.Now()) == 0 {
@@ -489,10 +490,10 @@ func (m *Manager) logResultLocked() {
 	r := m.st.Result
 	switch {
 	case r == nil:
-	case !r.OK:
-		m.logf("Scoring failed: %s", r.Failure)
 	case m.st.Mode == ModeStrict && !m.st.ResultRevealed:
 		m.logf("Scoring done. The result stays hidden until \"Show result\".")
+	case !r.OK:
+		m.logf("Scoring failed: %s", r.Failure)
 	default:
 		verdict := "FAIL"
 		if r.Passed {

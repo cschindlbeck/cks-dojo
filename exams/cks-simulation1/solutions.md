@@ -104,6 +104,9 @@ kubectl --context cks-dojo apply -f ./exam/course/2/netpol.yaml
 default. The second policy then narrowly re-opens port 80 from `app=frontend`
 to `app=backend` only. Calico enforces both.
 
+**Scoring note:** the "frontend can reach backend" check only counts when a
+default-deny policy exists. Without any policy, traffic is allowed by default.
+
 ---
 
 ## Question 3 | RBAC Least Privilege
@@ -154,6 +157,10 @@ kubectl --context cks-dojo auth can-i get secrets -n rbac-lab --as=system:servic
 verbs needed - `pods`/`configmaps` with read-only verbs - rather than a
 built-in `view` ClusterRole, which would also grant access to secrets-adjacent
 and other-namespace resources.
+
+**Scoring note:** "cannot create pods" and "cannot get secrets" are true for any
+ServiceAccount without a Role. They only count when viewer-bot can read pods or
+configmaps.
 
 ---
 

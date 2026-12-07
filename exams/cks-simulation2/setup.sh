@@ -5,6 +5,7 @@ EXAM_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$EXAM_DIR/../.." && pwd)"
 source "$EXAM_DIR/exam.conf"
 source "$REPO_ROOT/scripts/lib/falco.sh"
+source "$REPO_ROOT/scripts/lib/seeded.sh"
 
 KCTL=(kubectl --context "$MINIKUBE_PROFILE")
 SEED="$EXAM_DIR/manifests/setup"
@@ -78,6 +79,8 @@ if [ ! -s "$COURSE/2/tls.crt" ] || [ ! -s "$COURSE/2/tls.key" ]; then
 	openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN=shop.cks.local" \
 		-addext "subjectAltName=DNS:shop.cks.local" \
 		-keyout "$COURSE/2/tls.key" -out "$COURSE/2/tls.crt" 2>/dev/null
+	mark_seeded 2/tls.key
+	mark_seeded 2/tls.crt
 fi
 
 # --- Question 3: copies of the Kubernetes binaries, kubectl tampered ---
@@ -99,6 +102,7 @@ if [ "$(wc -l <"$COURSE/3/release-sha512.txt" | tr -d ' ')" != "3" ]; then
 	echo "Error: could not prepare the binaries for Question 3 on $WORKER_NODE" >&2
 	exit 1
 fi
+mark_seeded 3/release-sha512.txt
 
 # --- Question 4: dev-team without RBAC and without the CSR of jane ---
 "${KCTL[@]}" delete csr jane --ignore-not-found
@@ -113,8 +117,7 @@ restore_seed "$SEED/q05-vault-lab.yaml"
 restore_seed "$SEED/q06-team-red.yaml"
 
 # --- Question 7: SUID copy of find and a world-writable kubelet config ---
-node_sh "$WORKER_NODE" "sudo mkdir -p /usr/local/sbin && sudo install -o root -g root -m 4755 /usr/bin/find /usr/local/sbin/sys-health && sudo chmod 666 /var/lib/kubelet/config.yaml && echo Q7_OK" |
-	grep -q Q7_OK || {
+grep -q Q7_OK < <(node_sh "$WORKER_NODE" "sudo mkdir -p /usr/local/sbin && sudo install -o root -g root -m 4755 /usr/bin/find /usr/local/sbin/sys-health && sudo chmod 666 /var/lib/kubelet/config.yaml && echo Q7_OK") || {
 	echo "Error: could not seed Question 7 on $WORKER_NODE" >&2
 	exit 1
 }
@@ -129,7 +132,7 @@ echo "ci-agent ALL=(ALL) NOPASSWD: ALL" | sudo tee /etc/sudoers.d/90-ci-agent >/
 sudo chmod 440 /etc/sudoers.d/90-ci-agent
 echo Q8_OK
 '
-node_sh "$WORKER_NODE" "$Q8_SEED" | grep -q Q8_OK || {
+grep -q Q8_OK < <(node_sh "$WORKER_NODE" "$Q8_SEED") || {
 	echo "Error: could not seed Question 8 on $WORKER_NODE" >&2
 	exit 1
 }
@@ -224,6 +227,7 @@ restore_seed "$SEED/q18-falco-lab.yaml"
 "${KCTL[@]}" -n shop delete rolebindings --all
 restore_seed "$SEED/q19-shop.yaml"
 cp "$EXAM_DIR/templates/q19/audit.log" "$COURSE/19/audit.log"
+mark_seeded 19/audit.log
 
 # --- Question 20: three web servers, one with a bind shell ---
 "${KCTL[@]}" -n quarantine-lab delete networkpolicies --all

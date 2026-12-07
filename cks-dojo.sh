@@ -2,6 +2,7 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$REPO_ROOT/scripts/lib/seeded.sh"
 
 usage() {
 	echo "Usage: $0 [<exam-number> <setup [--reset]|score|recreate [--yes]|exam [--strict] [--new] [--port <port>] [--no-open] [--duration <minutes>]>]"
@@ -185,7 +186,12 @@ count_answer_files() {
 		echo 0
 		return 0
 	fi
-	find "$REPO_ROOT/exam/course" -mindepth 2 -type f 2>/dev/null | wc -l | tr -d ' '
+	# Files that setup seeded and the user did not edit are not answers.
+	local f rel
+	while IFS= read -r f; do
+		rel="${f#"$REPO_ROOT/exam/course/"}"
+		grep -qxF "$(seeded_sum "$f") $rel" "$SEEDED_LIST" 2>/dev/null || echo "$rel"
+	done < <(find "$REPO_ROOT/exam/course" -mindepth 2 -type f 2>/dev/null) | wc -l | tr -d ' '
 }
 
 # Builds bin/cks-dojo-ui when it is missing or older than a file under ui/.

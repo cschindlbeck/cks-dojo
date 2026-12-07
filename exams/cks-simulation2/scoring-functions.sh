@@ -207,7 +207,7 @@ score_q4() {
 	check_criterion "exam/course/4/jane.crt is the issued certificate for CN jane" "$crt_ok" && ((score += 1))
 
 	local reads="false"
-	[ "$(can_i jane list pods -n "$ns")" = "yes" ] && [ "$(can_i jane watch pods -n "$ns")" = "yes" ] && reads="true"
+	[ "$(can_i jane get pods -n "$ns")" = "yes" ] && [ "$(can_i jane list pods -n "$ns")" = "yes" ] && [ "$(can_i jane watch pods -n "$ns")" = "yes" ] && reads="true"
 	check_criterion "jane can get, list and watch Pods in $ns" "$reads" && ((score += 1))
 
 	local scoped="false"

@@ -400,9 +400,12 @@ func startSession(o serveOptions, act action, ex *exam.Exam, opts session.Option
 	if act == actResume {
 		return session.Open(opts, len(ex.Questions))
 	}
-	// A new session must not show the scoring log of the old one.
+	// A new session must not show the scoring log or the shell history of the old one.
 	if err := os.Remove(filepath.Join(opts.Dir, "scoring.log")); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("remove the old scoring log: %w", err)
+	}
+	if err := os.Remove(filepath.Join(opts.Dir, "bash_history")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("remove the old bash history: %w", err)
 	}
 	mode := session.ModePractice
 	if o.strict {

@@ -5,6 +5,7 @@ EXAM_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$EXAM_DIR/../.." && pwd)"
 source "$EXAM_DIR/exam.conf"
 source "$REPO_ROOT/scripts/lib/falco.sh"
+source "$REPO_ROOT/scripts/lib/seeded.sh"
 
 KCTL=(kubectl --context "$MINIKUBE_PROFILE")
 
@@ -201,6 +202,7 @@ restore_seed "$EXAM_DIR/manifests/setup/q15-secret-lab.yaml"
 for f in Dockerfile deployment.yaml; do
 	if [ ! -f "$REPO_ROOT/exam/course/16/$f" ]; then
 		cp "$EXAM_DIR/templates/q16/$f" "$REPO_ROOT/exam/course/16/$f"
+		mark_seeded "16/$f"
 	fi
 done
 

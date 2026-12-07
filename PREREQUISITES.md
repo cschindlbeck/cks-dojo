@@ -82,11 +82,8 @@ kubectl --context cks-dojo -n kube-system delete pod <calico-node-pod-on-affecte
 kubectl --context cks-dojo -n kube-system rollout status ds/calico-node
 ```
 
-Then remove leftover test pods if scoring was interrupted:
-
-```bash
-kubectl --context cks-dojo -n net-hardening delete pod netpol-test-allowed netpol-test-blocked --force --grace-period=0
-```
+Scoring deletes its own leftover test pods before each run, so an interrupted
+scoring run needs no manual cleanup.
 
 If the problem comes back, recreate the cluster (see "Tearing down" below).
 

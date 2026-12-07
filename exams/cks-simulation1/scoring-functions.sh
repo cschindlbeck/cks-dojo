@@ -66,10 +66,7 @@ score_q2() {
 		"$([ "$netpol_count" -ge 1 ] && echo true || echo false)" && ((score += 2))
 
 	local has_default_deny="false"
-	# Correlated check on the SAME policy object: an empty podSelector only denies
-	# all ingress if that policy's policyTypes actually includes "Ingress" - a
-	# policy with podSelector:{} and policyTypes:[Egress] denies nothing on ingress
-	# and must not be credited as default-deny.
+	# Same policy must have podSelector {} and policyTypes Ingress.
 	if "${KCTL[@]}" -n "$ns" get networkpolicy -o json 2>/dev/null |
 		jq -e '.items[] | select(.spec.podSelector == {} and (.spec.policyTypes // [] | any(. == "Ingress")))' \
 			>/dev/null 2>&1; then
@@ -78,24 +75,21 @@ score_q2() {
 	check_criterion "A default-deny-all NetworkPolicy is present" "$has_default_deny" && ((score += 2))
 
 	local allowed="false"
-	if "${KCTL[@]}" -n "$ns" run netpol-test-allowed --rm -i --restart=Never --image=busybox:1.36 \
+	"${KCTL[@]}" -n "$ns" delete pod netpol-test-allowed --ignore-not-found --force --grace-period=0 >/dev/null 2>&1
+	if "${KCTL[@]}" -n "$ns" run netpol-test-allowed--rm -i --restart=Never --image=busybox:1.36 \
 		--overrides='{"apiVersion":"v1","metadata":{"labels":{"app":"frontend"}},"spec":{"containers":[{"name":"netpol-test-allowed","image":"busybox:1.36","command":["wget","-q","-T","5","-O-","http://backend-svc"]}]}}' \
 		>/dev/null 2>&1; then
 		allowed="true"
 	fi
-	# Only credit-worthy when a default-deny policy is actually in effect - otherwise
-	# a candidate with NO NetworkPolicy at all would get these points for Calico's
-	# default-allow behavior, which is a false positive, not evidence of the solution.
+	# Credit only with default-deny in place, else default-allow scores for free.
 	if check_criterion "frontend pods can reach backend-svc:80" "$allowed" && [ "$has_default_deny" = "true" ]; then
 		((score += 3))
 	fi
 
-	# Credit the block only if the test pod actually ran and wget failed inside it.
-	# A pod that never starts (e.g. broken CNI) also makes kubectl exit non-zero,
-	# which must not be mistaken for a NetworkPolicy block. The container prints a
-	# marker so "blocked" needs positive evidence, not just a failed kubectl run.
+	# Credit the block only on a marker printed by the pod, not on a failed kubectl run.
 	local blocked="false"
 	local blocked_out
+	"${KCTL[@]}" -n "$ns" delete pod netpol-test-blocked --ignore-not-found --force --grace-period=0 >/dev/null 2>&1
 	blocked_out=$("${KCTL[@]}" -n "$ns" run netpol-test-blocked --rm -i --restart=Never --image=busybox:1.36 \
 		--overrides='{"apiVersion":"v1","metadata":{"labels":{"app":"other"}},"spec":{"containers":[{"name":"netpol-test-blocked","image":"busybox:1.36","command":["sh","-c","wget -q -T 5 -O- http://backend-svc >/dev/null 2>&1 && echo NETPOL_REACHED || echo NETPOL_BLOCKED"]}]}}' \
 		2>/dev/null)
@@ -126,13 +120,7 @@ score_q3() {
 	local can_get_cm="false"
 	[ "$("${KCTL[@]}" auth can-i get configmaps -n "$ns" --as="$sa" 2>/dev/null)" = "yes" ] && can_get_cm="true"
 
-	# Some Role/RoleBinding existing ANYWHERE in the namespace is not evidence
-	# of a real solution by itself - a candidate could create a totally
-	# unrelated Role (e.g. granting access to a different resource) and an
-	# unrelated RoleBinding (e.g. binding a different subject), which would
-	# satisfy "exists" checks without ever granting viewer-bot anything. Tie
-	# credit to viewer-bot actually having demonstrated, relevant access
-	# (get on pods and/or configmaps), not mere object existence.
+	# Credit follows real access for viewer-bot, not mere Role/RoleBinding existence.
 	local has_real_access="false"
 	{ [ "$can_get_pods" = "true" ] || [ "$can_get_cm" = "true" ]; } && has_real_access="true"
 
@@ -148,12 +136,7 @@ score_q3() {
 
 	check_criterion "viewer-bot can get configmaps" "$can_get_cm" && ((score += 2))
 
-	# "cannot create pods" / "cannot get secrets" are true by default for ANY
-	# ServiceAccount with no relevant Role/RoleBinding at all - crediting them
-	# unconditionally would award points in a genuinely unsolved state (or in
-	# the unrelated-RBAC-objects case above). Only credit them when viewer-bot
-	# actually has real, relevant access, so they reward the candidate scoping
-	# their grant narrowly rather than doing nothing (or something irrelevant).
+	# "cannot" checks are true by default, so credit them only with real access.
 	local has_rbac="$has_real_access"
 
 	local cannot_create_pods="false"
@@ -181,10 +164,7 @@ score_q4() {
 	check_criterion "Local copy of kubelet config saved" \
 		"$([ -f "$local_copy" ] && echo true || echo false)" && ((score += 1))
 
-	# setup.sh deliberately misconfigures authentication.anonymous.enabled to
-	# true on this node (see the Question 4 block in setup.sh), so both of
-	# these checks are genuine, non-trivial signals of candidate action -
-	# neither is true on a freshly-provisioned, untouched node.
+	# setup.sh sets anonymous.enabled to true, so both checks need candidate action.
 	local anon_disabled="false"
 	minikube ssh -p "$MINIKUBE_PROFILE" -n "$node" -- "sudo grep -A2 'anonymous:' /var/lib/kubelet/config.yaml" 2>/dev/null |
 		grep -q "enabled: false" && anon_disabled="true"
@@ -209,13 +189,7 @@ score_q4() {
 	if [ -n "$node_ip" ]; then
 		# curl from the control-plane node, not the host: node-to-node traffic inside
 		# minikube's network is reliable regardless of host OS/driver.
-		# Must be exactly 401, not 403: with anonymous.enabled true, the request
-		# still authenticates as system:anonymous and only then gets denied by
-		# RBAC/webhook authorization (403 Forbidden) - that's a false positive,
-		# since it happens regardless of the kubelet-level anonymous setting.
-		# Only a 401 means the kubelet's own authentication layer rejected the
-		# unauthenticated request outright, which only happens when
-		# anonymous.enabled is actually false.
+		# Must be 401: a 403 also occurs with anonymous.enabled true (RBAC denial).
 		local http_code
 		http_code=$(minikube ssh -p "$MINIKUBE_PROFILE" -n "$MINIKUBE_PROFILE" -- \
 			"curl -sk -o /dev/null -w '%{http_code}' https://${node_ip}:10250/pods --max-time 5" 2>/dev/null | tr -d '\r')
@@ -247,12 +221,7 @@ score_q5() {
 	[ "$("${KCTL[@]}" -n "$ns" get pod "$pod" -o jsonpath='{.status.phase}' 2>/dev/null)" = "Running" ] && pod_running="true"
 	check_criterion "Pod is Running" "$pod_running" && ((score += 1))
 
-	# Captured via command substitution rather than piped directly into grep:
-	# run-scoring.sh runs with `set -o pipefail`, and kubectl exec's own exit
-	# code mirrors the remote command's exit code (1 when chmod is blocked).
-	# Piping straight into grep would make that non-zero exit code win the
-	# pipefail race even when grep matches, silently scoring the genuinely
-	# solved state as 0 - capturing output first avoids the pipe entirely.
+	# Capture output first: with pipefail, the blocked chmod exit code would fail a piped grep.
 	local chmod_output
 	chmod_output=$("${KCTL[@]}" -n "$ns" exec "$pod" -- chmod 777 /tmp 2>&1)
 	local chmod_blocked="false"
@@ -313,10 +282,10 @@ score_q7() {
 	check_criterion "allowPrivilegeEscalation is false" \
 		"$([ "$no_escalation" = "false" ] && echo true || echo false)" && ((score += 2))
 
-	local drops_all
-	drops_all=$("${KCTL[@]}" -n "$ns" get deploy "$deploy" -o jsonpath='{.spec.template.spec.containers[0].securityContext.capabilities.drop[0]}' 2>/dev/null)
-	check_criterion "capabilities.drop includes ALL" \
-		"$([ "$drops_all" = "ALL" ] && echo true || echo false)" && ((score += 1))
+	local drops_all="false"
+	"${KCTL[@]}" -n "$ns" get deploy "$deploy" -o json 2>/dev/null |
+		jq -e '(.spec.template.spec.containers[0].securityContext.capabilities.drop // []) | index("ALL")' >/dev/null 2>&1 && drops_all="true"
+	check_criterion "capabilities.drop includes ALL" "$drops_all" && ((score += 1))
 
 	local pod_running="false"
 	[ "$("${KCTL[@]}" -n "$ns" get pods -l app="$deploy" -o jsonpath='{.items[0].status.phase}' 2>/dev/null)" = "Running" ] && pod_running="true"
@@ -339,6 +308,7 @@ score_q8() {
 	# Output captured before grepping (see score_q5): a rejected apply exits
 	# non-zero, which would win the pipefail race and hide the match.
 	local bad_pod_output
+	"${KCTL[@]}" -n "$ns" delete pod privileged-test --ignore-not-found --force --grace-period=0 >/dev/null 2>&1
 	bad_pod_output=$("${KCTL[@]}" apply -f "$EXAM_DIR/templates/bad-pod.yaml" 2>&1)
 	local bad_pod_rejected="false"
 	echo "$bad_pod_output" | grep -qi "violat" && bad_pod_rejected="true"
@@ -346,7 +316,8 @@ score_q8() {
 	"${KCTL[@]}" -n "$ns" delete pod privileged-test --ignore-not-found >/dev/null 2>&1
 
 	local good_pod_allowed="false"
-	"${KCTL[@]}" -n "$ns" run compliant-test --image=busybox:1.36 --restart=Never \
+	"${KCTL[@]}" -n "$ns" delete pod compliant-test --ignore-not-found --force --grace-period=0 >/dev/null 2>&1
+	"${KCTL[@]}" -n "$ns" run compliant-test--image=busybox:1.36 --restart=Never \
 		--overrides='{"apiVersion":"v1","spec":{"securityContext":{"runAsNonRoot":true,"runAsUser":1000,"seccompProfile":{"type":"RuntimeDefault"}},"containers":[{"name":"compliant-test","image":"busybox:1.36","command":["sleep","30"],"securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}}]}}' \
 		>/dev/null 2>&1 && good_pod_allowed="true"
 	# Without enforcement every pod is allowed, so this counts only when the
@@ -408,10 +379,7 @@ score_q10() {
 	echo "$apiserver_args" | grep -q -- "--encryption-provider-config=" && flag_present="true"
 	check_criterion "kube-apiserver started with --encryption-provider-config" "$flag_present" && ((score += 2))
 
-	# Always write a fresh Secret: an existing one is only re-encrypted when it
-	# is actually rewritten, and an identical `apply` is a no-op. Deleting first
-	# makes the check depend on the live apiserver config, not on when the
-	# Secret happened to be created.
+	# Rewrite the Secret so the check reflects the live apiserver config.
 	"${KCTL[@]}" -n default delete secret cks-secret --ignore-not-found >/dev/null 2>&1
 	"${KCTL[@]}" -n default create secret generic cks-secret --from-literal=password=SuperSecret123 >/dev/null 2>&1
 
@@ -458,11 +426,7 @@ score_q11() {
 	fi
 	check_criterion "Falco is deployed and Running in $ns" "$falco_running" && ((score += 4))
 
-	# Falco's "Terminal shell in container" rule logs at Notice priority with
-	# the text "A shell was spawned in a container with an attached terminal",
-	# so match that text rather than a severity word. The saved line must also
-	# exist in the live Falco logs (one pod per node), so a hand-typed or
-	# unrelated file does not earn credit.
+	# Match the rule text, not a severity word. The line must also exist in live Falco logs.
 	local evidence="$LOCAL_EXAM_DIR/11/falco-alert.txt"
 	local evidence_saved="false"
 	if [ -s "$evidence" ]; then
@@ -471,7 +435,7 @@ score_q11() {
 		if [ -n "$alert_line" ]; then
 			local falco_logs
 			falco_logs=$("${KCTL[@]}" -n "$ns" logs -l app.kubernetes.io/name=falco -c falco --tail=-1 2>/dev/null)
-			echo "$falco_logs" | grep -qF -- "$alert_line" && evidence_saved="true"
+			grep -qF -- "$alert_line" <<<"$falco_logs" && evidence_saved="true"
 		fi
 	fi
 	check_criterion "A captured Falco alert is saved to exam/course/11/falco-alert.txt" "$evidence_saved" && ((score += 4))

@@ -590,6 +590,25 @@ func TestStrictHidesResult(t *testing.T) {
 	}
 }
 
+func TestStrictHidesFailureInLog(t *testing.T) {
+	e := newEnv(t)
+	e.scorer.Set(failedResult())
+	m := e.create(t, ModeStrict)
+	if err := m.End(EndUser); err != nil {
+		t.Fatal(err)
+	}
+	m.Wait()
+	if strings.Contains(e.logs.Text(), "cluster not reachable") {
+		t.Errorf("log shows the failure before the reveal:\n%s", e.logs.Text())
+	}
+	if err := m.Reveal(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(e.logs.Text(), "Scoring failed: cluster not reachable") {
+		t.Errorf("log lacks the failure after the reveal:\n%s", e.logs.Text())
+	}
+}
+
 func TestRevealInPracticeIsNoop(t *testing.T) {
 	e := newEnv(t)
 	m := e.create(t, ModePractice)
@@ -746,6 +765,29 @@ func TestOpenInterruptedScoring(t *testing.T) {
 	}
 	if c := e.scorer.Calls(); c != 0 {
 		t.Errorf("scorer calls = %d, want 0", c)
+	}
+}
+
+func TestOpenInterruptedScoringStrictLogsOnlyAfterReveal(t *testing.T) {
+	e := newEnv(t)
+	st := validState()
+	ended := t0.Add(time.Hour)
+	st.Mode = ModeStrict
+	st.Status = StatusScoring
+	st.EndedAt = &ended
+	st.EndReason = EndUser
+	if err := save(e.dir, st); err != nil {
+		t.Fatal(err)
+	}
+	m := e.open(t)
+	if strings.Contains(e.logs.Text(), "interrupted") {
+		t.Errorf("log shows the interruption before the reveal:\n%s", e.logs.Text())
+	}
+	if err := m.Reveal(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(e.logs.Text(), "Scoring failed: scoring was interrupted") {
+		t.Errorf("log lacks the interruption after the reveal:\n%s", e.logs.Text())
 	}
 }
 

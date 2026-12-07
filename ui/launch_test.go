@@ -640,12 +640,23 @@ func TestServeResumeNoteAndOtherExam(t *testing.T) {
 		t.Fatalf("strict run output:\n%s", out)
 	}
 
-	// Resume: --strict and --duration do not apply.
+	// Resume: --strict and --duration do not apply. The logs are kept.
+	sessDir := filepath.Join(root, "exam", ".session")
+	for _, name := range []string{"scoring.log", "bash_history"} {
+		if err := os.WriteFile(filepath.Join(sessDir, name), []byte("old"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	p2 := startBin(t, append(base, "--exam", "1", "--duration", "60")...)
 	p2.url(t)
 	p2.stop(t)
 	if out := p2.output.String(); !strings.Contains(out, "Resuming the existing strict session. --strict and --duration apply only to a new session.\n") {
 		t.Fatalf("resume output lacks the note:\n%s", out)
+	}
+	for _, name := range []string{"scoring.log", "bash_history"} {
+		if _, err := os.Stat(filepath.Join(sessDir, name)); err != nil {
+			t.Fatalf("resume removed %s: %v", name, err)
+		}
 	}
 
 	// A session of exam 1 blocks exam 2 without --new. The exam dir of exam 2
@@ -658,15 +669,18 @@ func TestServeResumeNoteAndOtherExam(t *testing.T) {
 		t.Fatalf("other exam: exit %d, output:\n%s", code, p3.output.String())
 	}
 
-	// --new discards it and removes the old scoring log.
-	logPath := filepath.Join(root, "exam", ".session", "scoring.log")
-	if err := os.WriteFile(logPath, []byte("old"), 0o600); err != nil {
-		t.Fatal(err)
+	// --new discards it and removes the old scoring log and shell history.
+	for _, name := range []string{"scoring.log", "bash_history"} {
+		if err := os.WriteFile(filepath.Join(sessDir, name), []byte("old"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	p4 := startBin(t, append(base, "--exam", "2", "--new")...)
 	p4.url(t)
-	if _, err := os.Stat(logPath); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("old scoring.log still there: %v", err)
+	for _, name := range []string{"scoring.log", "bash_history"} {
+		if _, err := os.Stat(filepath.Join(sessDir, name)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("old %s still there: %v", name, err)
+		}
 	}
 	p4.stop(t)
 	if st := readState(t, root); st.ExamNumber != "2" || st.Mode != session.ModePractice {
