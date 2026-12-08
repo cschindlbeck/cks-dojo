@@ -108,7 +108,8 @@ New worker nodes join the cluster with a bootstrap token. Prepare one.
 
 1. Create the bootstrap token `dojo42.8a5f1c3e9b7d2f40`. It must only
    authenticate (no signing), belong to the extra group
-   `system:bootstrappers:cks-workers`, and expire within 24 hours.
+   `system:bootstrappers:cks-workers`, and expire within 24 hours. The
+   expiration is a UTC timestamp, for example `2026-12-08T18:00:00Z`.
 2. Let the group `system:bootstrappers:cks-workers` create
    CertificateSigningRequests for node bootstrapping. Create the
    ClusterRoleBinding `cks-workers-node-bootstrapper` to the ClusterRole
@@ -182,6 +183,7 @@ Change only the ClusterRole `platform-ops` so that `ops-bot`:
 Do not change the ClusterRoleBinding, and do not create new bindings.
 
 ---
+
 ## Question 7 | SSH Hardening | 8 points
 
 |                     |                                              |
@@ -190,6 +192,7 @@ Do not change the ClusterRoleBinding, and do not create new bindings.
 | **CKS Domain**      | System Hardening                             |
 | **CKS Weight**      | 10%                                          |
 | **Namespace**       | -                                            |
+| **Resources**       | sshd on `cks-dojo-m02`                       |
 | **File to create**  | -                                            |
 
 ### Task
@@ -239,7 +242,6 @@ In the new Pod, `unshare -U true` must fail and normal commands such as
 `touch /tmp/x` must still work.
 
 ---
-
 
 ## Question 9 | Limit Resources with ResourceQuota and LimitRange | 7 points
 
@@ -500,7 +502,8 @@ rules from `/etc/falco/falco_rules.yaml`.
    Shell in container: user=%user.name pod=%k8s.pod.name ns=%k8s.ns.name cmd=%proc.cmdline
    ```
 
-2. Turn on JSON output through the Helm values.
+2. Turn on JSON output through the Helm values. Keep the existing Helm values
+   (`helm get values falco -n falco`): use `--reuse-values` or include them.
 3. Open a shell with a terminal in the Pod of the Deployment `toolbox` in
    `falco-lab3`: `kubectl exec -it ... -- sh`.
 4. Save one JSON alert line of this shell from the Falco logs to

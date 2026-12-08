@@ -136,7 +136,7 @@ score_q2() {
 	print_header "Question 2 | CIS Benchmark for Controller Manager and Scheduler (7 points)"
 	local score=0
 	local procs
-	procs=$(node_run "$CP_NODE" "ps -eo args")
+	procs=$(node_run "$CP_NODE" "ps -eww -o args")
 
 	local cm_ok="false" sched_ok="false"
 	grep -E '^[^ ]*kube-controller-manager ' <<<"$procs" | grep -q -- '--profiling=false' && cm_ok="true"
@@ -613,7 +613,7 @@ score_q12() {
 	pod=$(running_pod "$ns" report-gen)
 	if [ -n "$pod" ]; then
 		out=$("${KCTL[@]}" -n "$ns" exec "$pod" -c writer -- id 2>/dev/null)
-		grep -q 'uid=2000' <<<"$out" && grep -q 'gid=3000' <<<"$out" && grep -Eq 'groups=.*(^|[=,])4000([(,]|$)' <<<"$out" && id_ok="true"
+		grep -q 'uid=2000' <<<"$out" && grep -q 'gid=3000' <<<"$out" && grep -Eq 'groups=([^ ]*,)?4000([(,]|$)' <<<"$out" && id_ok="true"
 		out=$("${KCTL[@]}" -n "$ns" exec "$pod" -c writer -- sh -c 'echo "$(stat -c "%g %Y" /data/report.txt) $(date +%s)"' 2>/dev/null)
 		read -r g m n <<<"$out"
 		[[ "$m" =~ ^[0-9]+$ ]] && [[ "$n" =~ ^[0-9]+$ ]] && [ "$g" = "4000" ] && [ $((n - m)) -le 60 ] && file_ok="true"
@@ -724,7 +724,10 @@ score_q15() {
 	check_criterion "Image size is under 10 MB" "$size_ok" && ((score += 1))
 
 	local pod alpine_ok="false" dep_ok="false" id_ok="false" out
-	pod=$(running_pod "$ns" report)
+	local sel
+	sel=$("${KCTL[@]}" -n "$ns" get deployment report -o json 2>/dev/null | jq -r '(.spec.selector.matchLabels // {}) | to_entries | map("\(.key)=\(.value)") | join(",")')
+	[ -n "$sel" ] && pod=$("${KCTL[@]}" -n "$ns" get pods -l "$sel" --field-selector=status.phase=Running \
+		--sort-by=.metadata.creationTimestamp -o jsonpath='{.items[-1:].metadata.name}' 2>/dev/null)
 	if [ -n "$pod" ]; then
 		"${KCTL[@]}" -n "$ns" exec "$pod" -- test -f /etc/alpine-release >/dev/null 2>&1 && alpine_ok="true"
 		out=$("${KCTL[@]}" -n "$ns" exec "$pod" -- id -u 2>/dev/null | tr -d '\r[:space:]')

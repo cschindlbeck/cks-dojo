@@ -331,7 +331,7 @@ restore_seed "$SEED/q20-forensics-lab.yaml"
 "${KCTL[@]}" -n forensics-lab rollout status deployment/cache --timeout=300s
 q20_sum=""
 for _ in $(seq 1 30); do
-	q20_sum=$("${KCTL[@]}" -n forensics-lab exec deploy/cache -- sha256sum /tmp/.cache/kworker-upd 2>/dev/null | cut -d' ' -f1 || true)
+	q20_sum=$("${KCTL[@]}" -n forensics-lab exec deploy/cache -- sha256sum /bin/busybox 2>/dev/null | cut -d' ' -f1 || true)
 	[[ "$q20_sum" =~ ^[0-9a-f]{64}$ ]] && break
 	sleep 2
 done

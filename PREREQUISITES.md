@@ -99,7 +99,7 @@ If the problem comes back, recreate the cluster (see "Tearing down" below).
 ## Exam 3: broken sshd on the worker node
 
 Exam 3 question 7 changes sshd on `cks-dojo-m02`. If sshd is broken,
-`minikube ssh` fails and the exam 2 setup stops. The exam 3 setup repairs sshd.
+`minikube ssh` fails and the exam 1 and exam 2 setups stop. The exam 3 setup repairs sshd.
 With the docker driver, it falls back to `docker exec` when `minikube ssh`
 does not work. Other drivers need `./cks-dojo.sh 3 recreate`.
 

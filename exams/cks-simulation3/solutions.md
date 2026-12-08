@@ -339,9 +339,8 @@ Check it:
 
 ```bash
 k -n seccomp-lab rollout status deployment sandbox-tool
-POD=$(k -n seccomp-lab get pod -l app=sandbox-tool -o name)
-k -n seccomp-lab exec $POD -- unshare -U true   # Operation not permitted
-k -n seccomp-lab exec $POD -- touch /tmp/x      # works
+k -n seccomp-lab exec deploy/sandbox-tool -- unshare -U true   # Operation not permitted
+k -n seccomp-lab exec deploy/sandbox-tool -- touch /tmp/x      # works
 ```
 
 **Explanation:** A `Localhost` profile is a path below the kubelet seccomp
@@ -352,6 +351,8 @@ stays in `CreateContainerError`. The profile allows everything except
 namespaces. `SCMP_ACT_ERRNO` returns an error to the process. A Pod
 template change starts a new Pod, because a seccomp profile cannot change in a
 running container.
+
+---
 
 ## Question 9 | Limit Resources with ResourceQuota and LimitRange
 
@@ -442,10 +443,9 @@ Check it:
 
 ```bash
 k -n config-lab rollout status deployment billing
-POD=$(k -n config-lab get pod -l app=billing -o name)
-k -n config-lab exec $POD -- cat /etc/billing/db/password
-k -n config-lab exec $POD -- stat -L -c %a /etc/billing/db/password
-k -n config-lab exec $POD -- env | grep -E 'LOG_LEVEL|DB_'
+k -n config-lab exec deploy/billing -- cat /etc/billing/db/password
+k -n config-lab exec deploy/billing -- stat -L -c %a /etc/billing/db/password
+k -n config-lab exec deploy/billing -- env | grep -E 'LOG_LEVEL|DB_'
 ```
 
 **Explanation:** The `envFrom` stays: it still loads `LOG_LEVEL` and `DB_HOST`.
@@ -912,7 +912,8 @@ k auth can-i get secrets -n payments --as=system:serviceaccount:payments:reporte
 
 **Explanation:** `10.244.214.9` is a Pod IP: the normal job of `reporter`
 inside the cluster. `203.0.113.77` is outside. From there, nine `list secrets`
-calls in other namespaces and one `get` of `admin-token` in `kube-system` got
+calls (one of them cluster-wide on `/api/v1/secrets`, the others in single
+namespaces) and one `get` of `admin-token` in `kube-system` got
 `403`, and three `get` calls in `payments` got `200`. `ops-lead` and the
 kubelet also read Secrets, but from inside. Tokens from the TokenRequest API
 are bound to the UID of the ServiceAccount. A new ServiceAccount with the same
