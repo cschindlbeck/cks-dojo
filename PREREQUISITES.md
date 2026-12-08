@@ -7,10 +7,19 @@ any other minikube profile you may already have running.
 
 - `kubectl`
 - `minikube` (>= 1.30)
-- `helm` (exam 1: you deploy Falco in question 11. Exam 2: setup installs
-  Falco for question 18 from the `falcosecurity` chart repository, which it
-  adds if it is missing)
-- `trivy` CLI (exam 1: questions 9 and 18, exam 2: questions 14 and 16): `brew install trivy` or see https://aquasecurity.github.io/trivy/
+- `helm` (exam 1: you deploy Falco in question 11. Exams 2 and 3: setup
+  installs Falco (question 18 and question 17) from the `falcosecurity` chart
+  repository, which it adds if it is missing. Exam 3 question 17 also uses
+  `helm upgrade`)
+- `trivy` CLI (exam 1: questions 9 and 18, exam 2: questions 14 and 16, exam 3:
+  question 16): `brew install trivy` or see https://aquasecurity.github.io/trivy/.
+  The scoring of exam 3 question 16 runs `trivy fs --scanners secret` again.
+  Without trivy, this question gets at most 4 of 8 points.
+- `kube-linter` (exam 3, question 14): `brew install kube-linter`. The scoring
+  needs it. Without it, the question gets at most 1 of 7 points.
+- `kubesec` (exam 3, question 13), for you to run. The scoring does not need
+  it. There is no Homebrew formula, and the Docker image is amd64 only. Install
+  it with `go install github.com/controlplaneio/kubesec/v2@latest`.
 - `openssl` (exam 2: setup makes a test certificate, and question 4 needs a key and a CSR)
 - `jq` (used by the scoring of several questions): `brew install jq` or see https://jqlang.org/
 
@@ -86,6 +95,13 @@ Scoring deletes its own leftover test pods before each run, so an interrupted
 scoring run needs no manual cleanup.
 
 If the problem comes back, recreate the cluster (see "Tearing down" below).
+
+## Exam 3: broken sshd on the worker node
+
+Exam 3 question 7 changes sshd on `cks-dojo-m02`. If sshd is broken,
+`minikube ssh` fails and the exam 2 setup stops. The exam 3 setup repairs sshd.
+With the docker driver, it falls back to `docker exec` when `minikube ssh`
+does not work. Other drivers need `./cks-dojo.sh 3 recreate`.
 
 ## Known limitation: AppArmor
 

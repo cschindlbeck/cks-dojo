@@ -17,8 +17,9 @@ exam, score an exam, or reset the cluster. Option 1 asks for the mode
 (practice or strict), runs the setup, and opens the exam in your default
 browser. The steps below do the same from the command line.
 
-There are two exams with different questions: `1` (CKS Simulation 1) and `2`
-(CKS Simulation 2). The examples use exam 1. For exam 2, use `2` instead.
+There are three exams with different questions: `1` (CKS Simulation 1), `2`
+(CKS Simulation 2) and `3` (CKS Simulation 3). The examples use exam 1. For
+another exam, use its number instead.
 
 1. Read [PREREQUISITES.md](PREREQUISITES.md) and start the cluster.
 2. `./cks-dojo.sh 1 setup` puts the cluster objects of every question back
@@ -74,13 +75,22 @@ Setup does not undo kube-apiserver changes from Questions 1, 6 and 10 of exam
 would make the encrypted Secrets unreadable. If the manifest still has these
 flags, setup prints a warning. Then recreate the cluster.
 
-Both exams use the same `cks-dojo` cluster and the same `exam/course/`
+All three exams use the same `cks-dojo` cluster and the same `exam/course/`
 directory. Each exam uses its own namespaces. Run `setup --reset` when you
-change to the other exam, so that no answer files of the other exam are left.
-You can run the exams in any order. Each setup removes the Falco of the other
-exam: exam 1 starts without Falco (Question 11 installs it), and exam 2 starts
-with exactly one Falco in namespace `falco`. When that Falco is already there
-and unchanged, exam 2 setup keeps it.
+change to another exam, so that no answer files of the other exam are left.
+You can run the exams in any order. The Falco in namespace `falco` is shared
+by exam 3 (Question 17) and exam 2 (Question 18). Each setup resets it: exam 1
+starts without Falco (Question 11 installs it), and exams 2 and 3 start with
+exactly one Falco in namespace `falco`. When that Falco is already there and
+unchanged, the setup keeps it.
+
+Exam 3 makes cluster-wide changes: Calico WireGuard, flags of
+kube-controller-manager and kube-scheduler, sshd on `cks-dojo-m02`, seccomp
+profile files on both nodes, a bootstrap token, and ClusterRoles and
+ClusterRoleBindings. The exam 3 setup reverts them. Exams 1 and 2 ignore them.
+A broken sshd on `cks-dojo-m02` blocks the exam 2 setup. The exam 3 setup
+(with a fallback for the docker driver) or `./cks-dojo.sh 3 recreate` repairs
+it.
 
 Want a clean cluster? `./cks-dojo.sh 1 recreate` deletes the `cks-dojo`
 minikube profile, creates it again, and runs `setup --reset`. It asks for
@@ -181,6 +191,7 @@ come from screenshots or are unknown.
 | Navigation          | Task dropdown, next arrow, "Flag this to return to later", "I am satisfied, next"      | Screenshots only | Dropdown, Previous, Next, flag                           |
 | Previous button     | Unknown                                                                                | Not confirmed    | Yes                                                      |
 | Notepad             | Unknown                                                                                | Not confirmed    | No                                                       |
+| Pod-to-Pod encryption | Cilium or Istio                                                                      | Not confirmed    | Calico WireGuard                                         |
 | Clusters            | One SSH host per task, back to `base` after each task. No `kubectl config use-context` | Confirmed        | One cluster and one shell host, not modeled              |
 | Result              | Email within 24 hours, no result per task                                              | Confirmed        | Practice shows it at once. Strict hides it until you ask |
 | Shell tools         | `k` alias, bash completion, `yq`, `curl`, `wget`, `man`                                | Confirmed        | `k` alias and completion                                 |
@@ -217,6 +228,19 @@ real exam. The timer text matches. The bar look comes from screenshots.
   | Cluster Hardening                        | 15%    | 4, 5, 6            | 22     | 14.4% |
   | System Hardening                         | 10%    | 7, 8               | 15     | 9.8%  |
   | Minimize Microservice Vulnerabilities    | 20%    | 9, 10, 11, 12      | 32     | 20.9% |
+  | Supply Chain Security                    | 20%    | 13, 14, 15, 16     | 31     | 20.3% |
+  | Monitoring, Logging and Runtime Security | 20%    | 17, 18, 19, 20     | 31     | 20.3% |
+- `exams/cks-simulation3/` - 20 other questions across the same six domains,
+  with the same total (153 points, 103 to pass). It changes the cluster in more
+  places than the other exams (see above). Its setup installs Falco with Helm
+  in namespace `falco` (Question 17), so it needs network access.
+
+  | Domain                                   | Weight | Questions          | Points | Share |
+  | ---------------------------------------- | ------ | ------------------ | ------ | ----- |
+  | Cluster Setup                            | 15%    | 1, 2, 3            | 23     | 15.0% |
+  | Cluster Hardening                        | 15%    | 4, 5, 6            | 22     | 14.4% |
+  | System Hardening                         | 10%    | 7, 8               | 15     | 9.8%  |
+  | Minimize Microservice Vulnerabilities    | 20%    | 9, 10, 11, 12      | 31     | 20.3% |
   | Supply Chain Security                    | 20%    | 13, 14, 15, 16     | 31     | 20.3% |
   | Monitoring, Logging and Runtime Security | 20%    | 17, 18, 19, 20     | 31     | 20.3% |
 - `scripts/lib/common.sh` - shared print/scoring helpers used by every exam.
