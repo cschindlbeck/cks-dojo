@@ -796,3 +796,177 @@ runtime from a Secret or a secret manager. The checksum of the clean files
 shows that the fix only changed the files with secrets.
 
 ---
+
+## Question 17 | Override a Falco Default Rule
+
+**Solution:**
+
+`falco-q17.yaml`:
+
+```yaml
+falco:
+  json_output: true
+customRules:
+  override-shell.yaml: |-
+    - rule: Terminal shell in container
+      priority: ERROR
+      output: "Shell in container: user=%user.name pod=%k8s.pod.name ns=%k8s.ns.name cmd=%proc.cmdline"
+      override:
+        priority: replace
+        output: replace
+```
+
+```bash
+helm -n falco upgrade falco falcosecurity/falco --version 9.2.0 --reuse-values -f falco-q17.yaml
+k -n falco rollout status ds/falco
+
+k -n falco-lab3 exec -it deploy/toolbox -- sh
+# / # exit
+
+k -n falco logs -l app.kubernetes.io/name=falco -c falco --tail=-1 \
+  | grep '"rule":"Terminal shell in container"' | grep 'ns=falco-lab3' | tail -n1 > ./exam/course/17/alert.json
+jq . ./exam/course/17/alert.json
+# {
+#   "hostname": "cks-dojo",
+#   "output": "08:29:58.466895105: Error Shell in container: user=root pod=toolbox-... ns=falco-lab3 cmd=sh ...",
+#   "priority": "Error",
+#   "rule": "Terminal shell in container",
+#   ...
+# }
+```
+
+**Explanation:** A rule with the same name and an `override` block changes
+only the listed keys of the default rule. `replace` sets a new value, `append`
+adds to the old one. The chart writes `customRules` into the ConfigMap
+`falco-rules`, and Falco loads it from `/etc/falco/rules.d` after
+`falco_rules.yaml`. falcoctl can update `falco_rules.yaml`, and the override in
+its own file survives this update. The output
+needs quotes in YAML because it holds `: `. Falco appends container fields
+(`container_id=...`) to the output. In this minikube cluster, both nodes share
+one kernel, so the Falco on the other node can log the same shell with
+`<NA>` fields. Pick the line with `ns=falco-lab3`.
+
+---
+
+## Question 18 | Find Mutable Pods
+
+**Solution:**
+
+```bash
+k -n immutable-audit get pods -o json | jq -r '.items[]
+  | select(any(.spec.containers[];
+      .securityContext.readOnlyRootFilesystem != true or .securityContext.privileged == true))
+  | .metadata.name' | sort > ./exam/course/18/mutable.txt
+cat ./exam/course/18/mutable.txt
+# legacy
+# metrics
+# queue
+# sidecar-pod
+
+k -n immutable-audit delete pod $(cat ./exam/course/18/mutable.txt)
+k -n immutable-audit get pods
+# frontend and cache are Running
+```
+
+**Explanation:** `metrics` has a read-only root file system, but it is
+privileged: it can remount file systems and write to the host. `queue` sets
+`readOnlyRootFilesystem: false`, `legacy` has no securityContext, and one of
+the two containers of `sidecar-pod` has a writable root file system. One
+mutable container makes the whole Pod mutable. Check `initContainers` too when
+a Pod has them.
+
+---
+
+## Question 19 | Audit Log Forensics
+
+**Solution:**
+
+```bash
+cd exam/course/19
+jq -r 'select(.user.username == "system:serviceaccount:payments:reporter") | .sourceIPs[0]' audit.log | sort | uniq -c
+#   18 10.244.214.9
+#   13 203.0.113.77
+echo 203.0.113.77 > ip.txt
+
+jq -r 'select(.sourceIPs[0] == "203.0.113.77" and .objectRef.resource == "secrets"
+  and .verb == "get" and .responseStatus.code == 200) | .objectRef.name' audit.log | sort -u > secrets.txt
+cat secrets.txt
+# db-password
+# stripe-api-key
+# webhook-hmac
+
+jq -s '[.[] | select(.sourceIPs[0] == "203.0.113.77" and .responseStatus.code == 403)] | length' audit.log > forbidden.txt
+cat forbidden.txt
+# 10
+cd -
+
+k -n payments get rolebindings -o wide
+k -n payments delete rolebinding reporter-secrets
+k -n payments get sa reporter -o jsonpath='{.metadata.uid}{"\n"}'
+k -n payments delete sa reporter
+k -n payments create sa reporter
+k -n payments get sa reporter -o jsonpath='{.metadata.uid}{"\n"}'
+k auth can-i get secrets -n payments --as=system:serviceaccount:payments:reporter
+# no
+```
+
+**Explanation:** `10.244.214.9` is a Pod IP: the normal job of `reporter`
+inside the cluster. `203.0.113.77` is outside. From there, nine `list secrets`
+calls in other namespaces and one `get` of `admin-token` in `kube-system` got
+`403`, and three `get` calls in `payments` got `200`. `ops-lead` and the
+kubelet also read Secrets, but from inside. Tokens from the TokenRequest API
+are bound to the UID of the ServiceAccount. A new ServiceAccount with the same
+name gets a new UID, so the API server rejects all old tokens. After a leak,
+also rotate the Secrets that were read.
+
+---
+
+## Question 20 | Container Forensics with crictl
+
+**Solution:**
+
+```bash
+k -n forensics-lab get pods -o wide
+minikube -p cks-dojo ssh -n cks-dojo-m02
+```
+
+On the node (repeat on the other node if `ps` finds nothing):
+
+```bash
+ps -eo pid,comm,args | grep 6667
+# 99264 kworker-upd  nc 10.66.6.6 6667
+pid=99264
+cat /proc/$pid/comm
+sudo readlink /proc/$pid/exe
+# /tmp/.cache/kworker-upd
+sudo sha256sum /proc/$pid/exe
+# ad176a8d...  /proc/99264/exe
+cat /proc/$pid/cgroup
+# 0::/kubepods/besteffort/pod83cd.../4bb6f54b39cc...
+sudo crictl ps --id 4bb6f54b39cc
+# ... cache   ...   cache-76c79d5f7c-df2vd   forensics-lab
+exit
+```
+
+```bash
+echo cache > ./exam/course/20/deployment.txt
+echo /tmp/.cache/kworker-upd > ./exam/course/20/path.txt
+echo ad176a8d03f0003a9958f3c04c7187135de7f8181d089adfbeb21d17c1d033be > ./exam/course/20/sha256.txt
+k -n forensics-lab delete deployment cache
+k -n forensics-lab get deploy
+```
+
+Use the hash that `sha256sum` printed on your node. It depends on the CPU
+architecture of the node.
+
+**Explanation:** `comm` is the name of the executable file, here
+`kworker-upd`, so `ps` shows a name like a kernel thread. A real kernel thread
+has no executable: `/proc/<pid>/exe` is empty and `ps` shows the name in
+brackets. The process is a copy of busybox started with `exec -a nc`: busybox
+picks the applet from `argv[0]`, so the command line shows `nc`.
+`/proc/<pid>/exe` links to the file that the process runs, with the path in
+the container. `sha256sum /proc/<pid>/exe` also works when the file was
+deleted. The cgroup path holds the container ID, and `crictl ps --id` or
+`crictl inspect` shows its Pod.
+
+---

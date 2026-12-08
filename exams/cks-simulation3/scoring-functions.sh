@@ -802,4 +802,147 @@ app/scripts/deploy.sh"
 	echo "  Question 16 score: $score / 8"
 }
 
+score_q17() {
+	print_header "Question 17 | Override a Falco Default Rule (8 points)"
+	local score=0 rule="Terminal shell in container"
+	local shell_re='^([^ ]+: [A-Za-z]+ )?Shell in container: '
+
+	local logs alerts
+	logs=$("${KCTL[@]}" -n "$FALCO_NAMESPACE" logs -l app.kubernetes.io/name=falco -c falco --tail=-1 2>/dev/null)
+	alerts=$(jq -R -c --arg r "$rule" 'fromjson? | select(type == "object" and .rule == $r)' <<<"$logs" 2>/dev/null)
+
+	local fired="false"
+	[ -n "$alerts" ] && fired="true"
+	check_criterion "Falco logs a JSON alert of the rule '$rule'" "$fired" && ((score += 2))
+
+	local override_ok="false" overridden
+	overridden=$(jq -c --arg re "$shell_re" 'select(.priority == "Error" and ((.output // "") | test($re)))' <<<"$alerts" 2>/dev/null)
+	[ -n "$overridden" ] && override_ok="true"
+	check_criterion "The alert has priority Error and the output starts with 'Shell in container:'" "$override_ok" && ((score += 2))
+
+	local fields_ok="false"
+	jq -e -s 'any(.[]; (.output | contains("ns=falco-lab3")) and (.output | contains("pod=toolbox-")))' <<<"$overridden" >/dev/null 2>&1 &&
+		fields_ok="true"
+	check_criterion "The alert output has ns=falco-lab3 and pod=toolbox-" "$fields_ok" && ((score += 1))
+
+	local saved_ok="false" saved key
+	saved=$({ tr -d '\r' <"$LOCAL_EXAM_DIR/17/alert.json"; } 2>/dev/null | grep -v '^[[:space:]]*$')
+	if [ -n "$saved" ] && [ "$(wc -l <<<"$saved" | tr -d ' ')" = "1" ]; then
+		key=$(jq -c --arg r "$rule" 'select(.rule == $r) | [.time, .output]' <<<"$saved" 2>/dev/null)
+		[ -n "$key" ] && jq -e -s --argjson k "$key" 'any(.[]; [.time, .output] == $k)' <<<"$alerts" >/dev/null 2>&1 &&
+			saved_ok="true"
+	fi
+	check_criterion "exam/course/17/alert.json is one JSON alert line that is in the Falco logs" "$saved_ok" && ((score += 2))
+
+	local default_ok="false" pods p block
+	if [ "$fired" = "true" ] && [ "$override_ok" = "true" ]; then
+		pods=$("${KCTL[@]}" -n "$FALCO_NAMESPACE" get pods -l app.kubernetes.io/name=falco -o jsonpath='{.items[*].metadata.name}' 2>/dev/null)
+		[ -n "$pods" ] && default_ok="true"
+		for p in $pods; do
+			block=$("${KCTL[@]}" -n "$FALCO_NAMESPACE" exec "$p" -c falco -- cat /etc/falco/falco_rules.yaml 2>/dev/null |
+				awk -v r="- rule: $rule" '$0 == r { on = 1; next } on && /^- (rule|macro|list):/ { exit } on')
+			if ! grep -q '^  output: ' <<<"$block" || grep -q 'Shell in container:' <<<"$block" ||
+				grep -qiE '^  priority: *ERROR' <<<"$block"; then
+				default_ok="false"
+			fi
+		done
+	fi
+	check_criterion "falco_rules.yaml still has the original rule (counts only when the override fires)" "$default_ok" && ((score += 1))
+
+	Q17_SCORE=$score
+	echo "  Question 17 score: $score / 8"
+}
+
+# Prints the names of the Pods in a namespace that are not being deleted.
+live_pods() {
+	"${KCTL[@]}" -n "$1" get pods -o json 2>/dev/null |
+		jq -r '.items[] | select(.metadata.deletionTimestamp == null) | .metadata.name'
+}
+
+score_q18() {
+	print_header "Question 18 | Find Mutable Pods (7 points)"
+	local score=0 ns="immutable-audit"
+
+	local listed="false"
+	[ "$(read_lines "$LOCAL_EXAM_DIR/18/mutable.txt" | tr '\n' ' ')" = "legacy metrics queue sidecar-pod " ] && listed="true"
+	check_criterion "exam/course/18/mutable.txt lists exactly the mutable Pods" "$listed" && ((score += 3))
+
+	local pods gone="true" p
+	pods=$(live_pods "$ns")
+	for p in legacy metrics queue sidecar-pod; do
+		grep -qx "$p" <<<"$pods" && gone="false"
+	done
+	check_criterion "The mutable Pods are deleted" "$gone" && ((score += 2))
+
+	local kept="true"
+	for p in frontend cache; do
+		grep -qx "$p" <<<"$pods" || kept="false"
+		[ "$("${KCTL[@]}" -n "$ns" get pod "$p" -o jsonpath='{.status.phase}' 2>/dev/null)" = "Running" ] || kept="false"
+	done
+	if check_criterion "The immutable Pods frontend and cache still run" "$kept" && [ "$gone" = "true" ]; then
+		((score += 2))
+	fi
+
+	Q18_SCORE=$score
+	echo "  Question 18 score: $score / 7"
+}
+
+score_q19() {
+	print_header "Question 19 | Audit Log Forensics (8 points)"
+	local score=0 ns="payments" dir="$LOCAL_EXAM_DIR/19"
+	local sa="system:serviceaccount:payments:reporter"
+
+	check_criterion "ip.txt holds the outside IP" "$([ "$(read_word "$dir/ip.txt")" = "203.0.113.77" ] && echo true || echo false)" &&
+		((score += 1))
+	check_criterion "secrets.txt lists the Secrets read from that IP" \
+		"$([ "$(read_lines "$dir/secrets.txt" | tr '\n' ' ')" = "db-password stripe-api-key webhook-hmac " ] && echo true || echo false)" &&
+		((score += 2))
+	check_criterion "forbidden.txt holds the number of forbidden requests from that IP" \
+		"$([ "$(read_word "$dir/forbidden.txt")" = "10" ] && echo true || echo false)" && ((score += 1))
+
+	local rb_ok="false"
+	! "${KCTL[@]}" -n "$ns" get rolebinding reporter-secrets >/dev/null 2>&1 &&
+		[ "$(can_i "$sa" get secrets -n "$ns")" = "no" ] &&
+		"${KCTL[@]}" -n "$ns" get rolebinding ops-admin developers-view >/dev/null 2>&1 && rb_ok="true"
+	check_criterion "RoleBinding reporter-secrets is gone, reporter cannot get Secrets, the other RoleBindings are kept" "$rb_ok" &&
+		((score += 2))
+
+	local sa_ok="false" uid baseline
+	uid=$("${KCTL[@]}" -n "$ns" get serviceaccount reporter -o jsonpath='{.metadata.uid}' 2>/dev/null)
+	baseline=$(read_word "$dir/.baseline")
+	[ -n "$uid" ] && [ -n "$baseline" ] && [ "$(hash_answer "$uid")" != "$baseline" ] && sa_ok="true"
+	check_criterion "ServiceAccount reporter exists with a new UID" "$sa_ok" && ((score += 2))
+
+	Q19_SCORE=$score
+	echo "  Question 19 score: $score / 8"
+}
+
+score_q20() {
+	print_header "Question 20 | Container Forensics with crictl (8 points)"
+	local score=0 ns="forensics-lab" dir="$LOCAL_EXAM_DIR/20"
+
+	check_criterion "deployment.txt names the Deployment" "$([ "$(read_word "$dir/deployment.txt")" = "cache" ] && echo true || echo false)" &&
+		((score += 2))
+	check_criterion "path.txt holds the path of the executable" \
+		"$([ "$(read_word "$dir/path.txt")" = "/tmp/.cache/kworker-upd" ] && echo true || echo false)" && ((score += 2))
+
+	local sum_ok="false" sum baseline
+	sum=$({ tr -d '\r' <"$dir/sha256.txt"; } 2>/dev/null | awk 'NF { print tolower($1); exit }')
+	baseline=$(read_word "$dir/.baseline")
+	[ -n "$sum" ] && [ -n "$baseline" ] && [ "$(hash_answer "$sum")" = "$baseline" ] && sum_ok="true"
+	check_criterion "sha256.txt holds the SHA256 of the executable" "$sum_ok" && ((score += 2))
+
+	local deps_ok="false" d
+	if ! "${KCTL[@]}" -n "$ns" get deployment cache >/dev/null 2>&1; then
+		deps_ok="true"
+		for d in api worker; do
+			[ "$("${KCTL[@]}" -n "$ns" get deployment "$d" -o jsonpath='{.status.availableReplicas}' 2>/dev/null)" = "1" ] || deps_ok="false"
+		done
+	fi
+	check_criterion "Deployment cache is deleted, api and worker are available" "$deps_ok" && ((score += 2))
+
+	Q20_SCORE=$score
+	echo "  Question 20 score: $score / 8"
+}
+
 # === END SCORING FUNCTIONS ===

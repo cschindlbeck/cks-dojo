@@ -1,0 +1,89 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: reporter
+  namespace: payments
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: reporter-secrets
+  namespace: payments
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: reporter-secrets
+  namespace: payments
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: reporter-secrets
+subjects:
+  - kind: ServiceAccount
+    name: reporter
+    namespace: payments
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ops-admin
+  namespace: payments
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: admin
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: User
+    name: ops-lead
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: developers-view
+  namespace: payments
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: view
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: developers
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: stripe-api-key
+  namespace: payments
+stringData:
+  key: placeholder-not-a-real-key
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: db-password
+  namespace: payments
+stringData:
+  password: placeholder-not-a-real-password
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: webhook-hmac
+  namespace: payments
+stringData:
+  hmac: placeholder-not-a-real-hmac
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: reporter-config
+  namespace: payments
+stringData:
+  endpoint: https://reports.payments.svc.cluster.local

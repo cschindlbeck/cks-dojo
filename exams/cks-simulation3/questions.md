@@ -474,3 +474,120 @@ Keep `config/settings.py` and the other files in the tree. Do not change the
 files without secrets.
 
 ---
+
+## Question 17 | Override a Falco Default Rule | 8 points
+
+|                     |                                              |
+| ------------------- | -------------------------------------------- |
+| **Points**          | 8                                            |
+| **CKS Domain**      | Monitoring, Logging and Runtime Security     |
+| **CKS Weight**      | 20%                                          |
+| **Namespace**       | `falco`, `falco-lab3`                        |
+| **Resources**       | Helm release `falco`, Deployment `toolbox`   |
+| **File to create**  | `./exam/course/17/alert.json`                |
+
+### Task
+
+Falco runs in the namespace `falco`. It was installed with Helm as the release
+`falco` (chart `falcosecurity/falco`, version `9.2.0`). It loads its default
+rules from `/etc/falco/falco_rules.yaml`.
+
+1. Override the default rule `Terminal shell in container` in a custom rules
+   file that you add through the Helm values (`customRules`). Use the Falco
+   `override` syntax. New priority: `ERROR`. New output:
+
+   ```text
+   Shell in container: user=%user.name pod=%k8s.pod.name ns=%k8s.ns.name cmd=%proc.cmdline
+   ```
+
+2. Turn on JSON output through the Helm values.
+3. Open a shell with a terminal in the Pod of the Deployment `toolbox` in
+   `falco-lab3`: `kubectl exec -it ... -- sh`.
+4. Save one JSON alert line of this shell from the Falco logs to
+   `./exam/course/17/alert.json`. The file holds only this line.
+
+Do not edit or copy the default rules file.
+
+---
+
+## Question 18 | Find Mutable Pods | 7 points
+
+|                     |                                              |
+| ------------------- | -------------------------------------------- |
+| **Points**          | 7                                            |
+| **CKS Domain**      | Monitoring, Logging and Runtime Security     |
+| **CKS Weight**      | 20%                                          |
+| **Namespace**       | `immutable-audit`                            |
+| **Resources**       | Pods                                         |
+| **File to create**  | `./exam/course/18/mutable.txt`               |
+
+### Task
+
+The namespace `immutable-audit` has six Pods. A Pod is immutable when every
+container has `readOnlyRootFilesystem: true` and is not privileged.
+
+1. Write the names of the Pods that are not immutable to
+   `./exam/course/18/mutable.txt`, one name per line, sorted.
+2. Delete these Pods. The immutable Pods must keep running.
+
+---
+
+## Question 19 | Audit Log Forensics | 8 points
+
+|                     |                                              |
+| ------------------- | -------------------------------------------- |
+| **Points**          | 8                                            |
+| **CKS Domain**      | Monitoring, Logging and Runtime Security     |
+| **CKS Weight**      | 20%                                          |
+| **Namespace**       | `payments`                                   |
+| **Resources**       | ServiceAccount `reporter`, RoleBindings      |
+| **Files to create** | `./exam/course/19/ip.txt`, `./exam/course/19/secrets.txt`, `./exam/course/19/forbidden.txt` |
+
+### Task
+
+A token of the ServiceAccount `reporter` in `payments` leaked, and someone
+used it from outside the cluster. The audit log of that time is in
+`./exam/course/19/audit.log`: one event per line, only the stage
+`ResponseComplete`. The nodes use `192.168.49.0/24`, the Pods
+`10.244.0.0/16`.
+
+1. Write the outside IP that used the token of `reporter` to
+   `./exam/course/19/ip.txt`.
+2. Write the names of the Secrets that were read successfully from this IP to
+   `./exam/course/19/secrets.txt`, one name per line, sorted.
+3. Write the number of requests from this IP that were forbidden to
+   `./exam/course/19/forbidden.txt`.
+4. Delete the RoleBinding `reporter-secrets`. Keep the other RoleBindings in
+   `payments`.
+5. Make all existing tokens of `reporter` invalid: delete the ServiceAccount
+   and create it again with the same name.
+
+---
+
+## Question 20 | Container Forensics with crictl | 8 points
+
+|                     |                                              |
+| ------------------- | -------------------------------------------- |
+| **Points**          | 8                                            |
+| **CKS Domain**      | Monitoring, Logging and Runtime Security     |
+| **CKS Weight**      | 20%                                          |
+| **Namespace**       | `forensics-lab`                              |
+| **Resources**       | Deployments `api`, `cache`, `worker`         |
+| **Files to create** | `./exam/course/20/deployment.txt`, `./exam/course/20/path.txt`, `./exam/course/20/sha256.txt` |
+
+### Task
+
+The namespace `forensics-lab` has the Deployments `api`, `cache` and `worker`.
+In one container, a process keeps trying to connect to `10.66.6.6:6667`. Its
+process name looks like a kernel thread.
+
+Find the process and its container on the nodes
+(`minikube -p cks-dojo ssh -n <node>`) with `/proc` and `crictl`.
+
+1. Write the name of the Deployment to `./exam/course/20/deployment.txt`.
+2. Write the full path of the executable of the process, as the container sees
+   it, to `./exam/course/20/path.txt`.
+3. Write the SHA256 of the executable to `./exam/course/20/sha256.txt`.
+4. Delete the Deployment. Keep `api` and `worker` running.
+
+---

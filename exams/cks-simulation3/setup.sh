@@ -5,6 +5,7 @@ EXAM_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$EXAM_DIR/../.." && pwd)"
 source "$EXAM_DIR/exam.conf"
 source "$REPO_ROOT/scripts/lib/seeded.sh"
+source "$REPO_ROOT/scripts/lib/falco.sh"
 
 KCTL=(kubectl --context "$MINIKUBE_PROFILE")
 SEED="$EXAM_DIR/manifests/setup"
@@ -274,6 +275,73 @@ EOF
 	(cd "$COURSE" && find 16/app -type f | sort) | while read -r f; do mark_seeded "$f"; done
 	mark_seeded 16/.clean.sha256
 fi
+
+# --- Question 17: Falco with the default rules and JSON output off ---
+# Same Falco as exam 2 Question 18: other Falco installs are removed, Helm
+# resets the values, and the deleted ConfigMaps drop custom rules. The restart
+# reloads the rules and clears old alerts. It runs only when the config
+# changed or the logs hold alerts of the override.
+remove_falco "$MINIKUBE_PROFILE" "$FALCO_NAMESPACE"
+if command -v helm >/dev/null 2>&1; then
+	if ! helm show chart falcosecurity/falco --version "$FALCO_CHART_VERSION" >/dev/null 2>&1; then
+		helm repo add falcosecurity https://falcosecurity.github.io/charts --force-update
+		helm repo update falcosecurity
+	fi
+	falco_config_before=$("${KCTL[@]}" -n "$FALCO_NAMESPACE" get configmap falco -o jsonpath='{.data}' 2>/dev/null || true)
+	"${KCTL[@]}" -n "$FALCO_NAMESPACE" delete configmap falco falco-rules --ignore-not-found
+	helm --kube-context "$MINIKUBE_PROFILE" upgrade --install falco falcosecurity/falco \
+		-n "$FALCO_NAMESPACE" --create-namespace --version "$FALCO_CHART_VERSION" --reset-values \
+		--set driver.kind=modern_ebpf --set tty=true --wait --timeout 10m
+	falco_config_after=$("${KCTL[@]}" -n "$FALCO_NAMESPACE" get configmap falco -o jsonpath='{.data}')
+	falco_logs=$("${KCTL[@]}" -n "$FALCO_NAMESPACE" logs -l app.kubernetes.io/name=falco -c falco --tail=-1 2>/dev/null || true)
+	if { [ -n "$falco_config_before" ] && [ "$falco_config_before" != "$falco_config_after" ]; } ||
+		grep -q "Shell in container:" <<<"$falco_logs"; then
+		echo "  Question 17: restarting Falco to drop changes from an earlier attempt..."
+		"${KCTL[@]}" -n "$FALCO_NAMESPACE" rollout restart daemonset/falco
+	fi
+	"${KCTL[@]}" -n "$FALCO_NAMESPACE" rollout status daemonset/falco --timeout=300s
+else
+	echo "  WARNING: helm not found, Question 17 needs Falco (see PREREQUISITES.md)." >&2
+fi
+restore_seed "$SEED/q17-falco-lab3.yaml"
+WAIT_DEPLOYS+=(falco-lab3/toolbox)
+
+# --- Question 18: six bare Pods, four of them mutable ---
+# apply creates the deleted Pods. Pods allow few changes, so if an earlier
+# attempt changed one, create all of them again.
+"${KCTL[@]}" apply -f "$SEED/q18-immutable-audit.yaml" || {
+	"${KCTL[@]}" -n immutable-audit delete pods --all --grace-period=1
+	"${KCTL[@]}" apply -f "$SEED/q18-immutable-audit.yaml"
+}
+"${KCTL[@]}" -n immutable-audit wait --for=condition=Ready pod --all --timeout=180s
+
+# --- Question 19: reporter with Secret access, audit log of the token misuse ---
+# replace keeps an existing ServiceAccount and its UID. The hash of the UID
+# shows later whether the ServiceAccount was created again.
+"${KCTL[@]}" -n payments delete rolebindings --all
+restore_seed "$SEED/q19-payments.yaml"
+q19_uid=$("${KCTL[@]}" -n payments get serviceaccount reporter -o jsonpath='{.metadata.uid}')
+hash_answer "$q19_uid" >"$COURSE/19/.baseline"
+mark_seeded 19/.baseline
+cp "$EXAM_DIR/templates/q19/audit.log" "$COURSE/19/audit.log"
+mark_seeded 19/audit.log
+
+# --- Question 20: three Deployments, cache runs a renamed busybox nc ---
+restore_seed "$SEED/q20-forensics-lab.yaml"
+"${KCTL[@]}" -n forensics-lab rollout status deployment/cache --timeout=300s
+q20_sum=""
+for _ in $(seq 1 30); do
+	q20_sum=$("${KCTL[@]}" -n forensics-lab exec deploy/cache -- sha256sum /tmp/.cache/kworker-upd 2>/dev/null | cut -d' ' -f1 || true)
+	[[ "$q20_sum" =~ ^[0-9a-f]{64}$ ]] && break
+	sleep 2
+done
+[[ "$q20_sum" =~ ^[0-9a-f]{64}$ ]] || {
+	echo "Error: could not read the binary of Question 20 in deployment/cache" >&2
+	exit 1
+}
+hash_answer "$q20_sum" >"$COURSE/20/.baseline"
+mark_seeded 20/.baseline
+WAIT_DEPLOYS+=(forensics-lab/api forensics-lab/worker)
 
 # === END QUESTION SEED RESOURCES ===
 
