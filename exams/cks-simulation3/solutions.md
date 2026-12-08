@@ -543,3 +543,256 @@ Dropping `ALL` capabilities and disabling privilege escalation removes the
 other ways to gain rights.
 
 ---
+
+## Question 13 | Scan a Pod Manifest with kubesec
+
+**Solution:**
+
+```bash
+kubesec scan exam/course/13/pod.yaml
+```
+
+The scan reports `Privileged` and `HostPID` as critical. Change the Pod in
+`./exam/course/13/pod.yaml`:
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: kubesec-demo
+  namespace: kubesec-lab
+  labels:
+    app: kubesec-demo
+spec:
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 20000
+    runAsGroup: 20000
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: app
+      image: busybox:1.36
+      command: ["sleep", "3600"]
+      resources:
+        requests:
+          cpu: 50m
+          memory: 32Mi
+        limits:
+          cpu: 100m
+          memory: 64Mi
+      securityContext:
+        privileged: false
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        runAsNonRoot: true
+        runAsUser: 20000
+        capabilities:
+          drop: ["ALL"]
+```
+
+```bash
+kubesec scan exam/course/13/pod.yaml > exam/course/13/kubesec.json
+jq '.[0] | {object, valid, score, critical: .scoring.critical}' exam/course/13/kubesec.json
+k apply -f exam/course/13/pod.yaml
+k -n kubesec-lab get pod kubesec-demo
+```
+
+The score of this manifest is 11 with kubesec (v2 from `go install`) and
+there are no critical entries.
+
+**Explanation:** kubesec scores a manifest statically. Critical findings
+subtract many points: `privileged: true` (-30) and `hostPID: true` (-9). Good
+settings add points: a read-only root filesystem, `runAsNonRoot`, a UID above
+10000, dropped capabilities, resource limits and requests, a seccomp profile,
+and `allowPrivilegeEscalation: false`. A UID above 10000 avoids a clash with
+UIDs of the host. The remaining advice (AppArmor, service account) is optional.
+
+---
+
+## Question 14 | Lint a Deployment with KubeLinter
+
+**Solution:**
+
+```bash
+kube-linter lint exam/course/14/deployment.yaml
+```
+
+With kube-linter 0.8.3 the seed triggers these default checks: `latest-tag`,
+`no-read-only-root-fs`, `privilege-escalation-container`, `run-as-non-root`,
+`unset-cpu-requirements` and `unset-memory-requirements`. Change
+`./exam/course/14/deployment.yaml`:
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lint-demo
+  namespace: lint-lab
+  labels:
+    app: lint-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: lint-demo
+  template:
+    metadata:
+      labels:
+        app: lint-demo
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+      containers:
+        - name: web
+          image: nginx:1.25-alpine
+          ports:
+            - containerPort: 80
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: cache
+              mountPath: /var/cache/nginx
+            - name: run
+              mountPath: /var/run
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: cache
+          emptyDir: {}
+        - name: run
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+```
+
+```bash
+kube-linter lint exam/course/14/deployment.yaml | tee exam/course/14/lint.txt
+k apply -f exam/course/14/deployment.yaml
+k -n lint-lab rollout status deployment lint-demo
+```
+
+**Explanation:** KubeLinter checks manifests against built-in checks before
+anything runs. `latest-tag` rejects an image without a fixed tag, because the
+content of `latest` can change. The other checks ask for a read-only root
+filesystem, a non-root user, no privilege escalation, and CPU and memory
+settings. nginx runs as UID 101 (the user `nginx` in the image). It writes to
+`/var/cache/nginx` and `/var/run`, so these paths need `emptyDir` volumes when
+the root filesystem is read-only. `/tmp` is mounted too, for temporary files.
+
+---
+
+## Question 15 | Minimize the Base Image
+
+**Solution:**
+
+`./exam/course/15/Dockerfile`:
+
+```dockerfile
+FROM alpine:3.20
+COPY app.sh /usr/local/bin/app.sh
+RUN chmod +x /usr/local/bin/app.sh
+USER 10001
+CMD ["/usr/local/bin/app.sh"]
+```
+
+```bash
+minikube -p cks-dojo image build --all -t cks/report:1.0 exam/course/15
+minikube -p cks-dojo ssh -n cks-dojo -- sudo crictl images | grep report
+```
+
+`./exam/course/15/report.yaml`:
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: report
+  namespace: image-lab
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: report
+  template:
+    metadata:
+      labels:
+        app: report
+    spec:
+      containers:
+        - name: report
+          image: cks/report:1.0
+          imagePullPolicy: Never
+```
+
+```bash
+k apply -f exam/course/15/report.yaml
+k -n image-lab rollout status deployment report
+k -n image-lab exec deploy/report -- id -u
+```
+
+The image has about 4 MB. The limit is 10 MB.
+
+**Explanation:** a smaller base image has fewer packages and so fewer
+vulnerabilities and a smaller attack surface. `alpine` has no package
+installation step here, and the app only needs `sh`. `USER 10001` makes the
+container run as a non-root user. `minikube image build` builds inside the
+node runtime. The flag `--all` builds on both nodes, so the Pod can start on
+either node. `imagePullPolicy: Never` tells the kubelet to use the local image
+and not to pull it, because the image is in no registry.
+
+---
+
+## Question 16 | Find Leaked Secrets with Trivy
+
+**Solution:**
+
+```bash
+cd exam/course/16
+trivy fs --scanners secret --format json -o secrets.json app
+jq -r '.Results[] | select(.Secrets) | .Target' secrets.json
+```
+
+The targets are relative to `app/`. Write them with the `app/` prefix, sorted,
+to `./exam/course/16/files.txt`:
+
+```bash
+jq -r '.Results[] | select(.Secrets) | "app/" + .Target' secrets.json | sort > files.txt
+cat files.txt
+```
+
+The file holds `app/certs/dev.key`, `app/config/settings.py` and
+`app/scripts/deploy.sh`.
+
+Remove the secrets:
+
+```bash
+rm app/certs/dev.key
+sed -i.bak -E '/AWS_ACCESS_KEY_ID|AWS_SECRET_ACCESS_KEY/d' app/config/settings.py
+sed -i.bak '/GITHUB_TOKEN/d' app/scripts/deploy.sh
+rm app/config/*.bak app/scripts/*.bak
+trivy fs --scanners secret app
+```
+
+The last scan reports no secrets.
+
+**Explanation:** `trivy fs --scanners secret` matches files against built-in
+rules for key formats: here a private key, an AWS access key ID and secret
+key, and a GitHub personal access token. A leaked secret stays valid until
+someone revokes it. Remove it from the files, and also revoke and rotate it,
+because the value is still in the Git history. A secret is better read at
+runtime from a Secret or a secret manager. The checksum of the clean files
+shows that the fix only changed the files with secrets.
+
+---

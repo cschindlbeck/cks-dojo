@@ -355,3 +355,114 @@ group 4000. Save the output of `id` from inside the `writer` container to
 `./exam/course/12/id.txt`.
 
 ---
+
+## Question 13 | Scan a Pod Manifest with kubesec | 8 points
+
+|                     |                                              |
+| ------------------- | -------------------------------------------- |
+| **Points**          | 8                                            |
+| **CKS Domain**      | Supply Chain Security                        |
+| **CKS Weight**      | 20%                                          |
+| **Namespace**       | `kubesec-lab`                                |
+| **Resources**       | Pod `kubesec-demo`                           |
+| **Files to create** | `./exam/course/13/pod.yaml` (change), `./exam/course/13/kubesec.json` |
+
+### Task
+
+`./exam/course/13/pod.yaml` is the manifest of the Pod `kubesec-demo`. Scan it
+with `kubesec` and make it safe.
+
+1. Change `pod.yaml` until `kubesec` reports no critical finding and a score
+   of at least 8.
+2. Save the JSON report of the final scan to `./exam/course/13/kubesec.json`.
+3. Create the Pod in the namespace `kubesec-lab`.
+
+Keep the image and the command of the container. The Pod must be Running.
+Run the container as a user with a UID above 10000.
+
+---
+
+## Question 14 | Lint a Deployment with KubeLinter | 7 points
+
+|                     |                                              |
+| ------------------- | -------------------------------------------- |
+| **Points**          | 7                                            |
+| **CKS Domain**      | Supply Chain Security                        |
+| **CKS Weight**      | 20%                                          |
+| **Namespace**       | `lint-lab`                                   |
+| **Resources**       | Deployment `lint-demo`                       |
+| **Files to create** | `./exam/course/14/deployment.yaml` (change), `./exam/course/14/lint.txt` |
+
+### Task
+
+`./exam/course/14/deployment.yaml` is the manifest of the Deployment
+`lint-demo`. Check it with `kube-linter` (version 0.8.3) and the default
+checks.
+
+1. Change `deployment.yaml` until `kube-linter lint ./exam/course/14/deployment.yaml`
+   reports no lint errors and exits with 0.
+2. Save the output of the final run to `./exam/course/14/lint.txt`.
+3. Apply the manifest in the namespace `lint-lab`. The Deployment must become
+   available.
+
+Do not add a KubeLinter config file. Do not use `ignore-check.kube-linter.io`
+annotations. The image is `nginx`: pin a tag that works for a non-root user,
+for example `nginx:1.25-alpine`. nginx needs writable directories for its
+cache and PID file.
+
+---
+
+## Question 15 | Minimize the Base Image | 8 points
+
+|                     |                                              |
+| ------------------- | -------------------------------------------- |
+| **Points**          | 8                                            |
+| **CKS Domain**      | Supply Chain Security                        |
+| **CKS Weight**      | 20%                                          |
+| **Namespace**       | `image-lab`                                  |
+| **Resources**       | Deployment `report`                          |
+| **Files to change** | `./exam/course/15/Dockerfile`                |
+
+### Task
+
+`./exam/course/15/` has a `Dockerfile` and the script `app.sh`. The image is
+large and runs as root.
+
+1. Rewrite the `Dockerfile`: base image `alpine:3.20`, no package
+   installation, copy `app.sh`, run as the user with UID `10001`.
+2. Build the image `cks/report:1.0` into the cluster:
+   `minikube -p cks-dojo image build --all -t cks/report:1.0 ./exam/course/15`.
+   The flag `--all` builds on both nodes.
+3. Create the Deployment `report` in `image-lab` with this image and
+   `imagePullPolicy: Never`. The Pod must run as UID `10001` and be Running.
+
+The final image must be smaller than 10 MB.
+
+---
+
+## Question 16 | Find Leaked Secrets with Trivy | 8 points
+
+|                     |                                              |
+| ------------------- | -------------------------------------------- |
+| **Points**          | 8                                            |
+| **CKS Domain**      | Supply Chain Security                        |
+| **CKS Weight**      | 20%                                          |
+| **Namespace**       | -                                            |
+| **Files to create** | `./exam/course/16/secrets.json`, `./exam/course/16/files.txt` |
+
+### Task
+
+`./exam/course/16/app/` is a source tree. Some files hold leaked secrets.
+
+1. Scan the tree with `trivy fs --scanners secret` and save the JSON report to
+   `./exam/course/16/secrets.json`.
+2. Write the paths of the files with findings to `./exam/course/16/files.txt`,
+   one path per line, sorted. Use paths relative to `./exam/course/16/`, for
+   example `app/src/main.py`.
+3. Remove the secrets: delete a file that is only a secret, and delete the
+   secret lines from the other files. A new scan of `app/` must find nothing.
+
+Keep `config/settings.py` and the other files in the tree. Do not change the
+files without secrets.
+
+---

@@ -56,6 +56,21 @@ hash_answer() {
 	fi
 }
 
+# Copies a template into exam/course when the target is missing or with
+# --reset, and records it as seeded.
+seed_template() {
+	local src="$1" rel="$2"
+	if [ "$RESET" = "true" ] || [ ! -f "$COURSE/$rel" ]; then
+		cp "$EXAM_DIR/templates/$src" "$COURSE/$rel"
+		mark_seeded "$rel"
+	fi
+}
+
+# Prints n random characters from a character set.
+rand_chars() {
+	LC_ALL=C tr -dc "$1" </dev/urandom | head -c "$2"
+}
+
 RESET=false
 for arg in "$@"; do
 	case "$arg" in
@@ -210,6 +225,55 @@ WAIT_DEPLOYS+=(crypto-lab/server crypto-lab/client)
 # --- Question 12: report-gen runs as root ---
 restore_seed "$SEED/q12-share-lab.yaml"
 WAIT_DEPLOYS+=(share-lab/report-gen)
+
+# --- Question 13: privileged Pod manifest to scan, no live Pod ---
+seed_template q13/pod.yaml 13/pod.yaml
+"${KCTL[@]}" -n kubesec-lab delete pod kubesec-demo --ignore-not-found --wait
+
+# --- Question 14: Deployment manifest to lint, no live Deployment ---
+seed_template q14/deployment.yaml 14/deployment.yaml
+"${KCTL[@]}" -n lint-lab delete deployment lint-demo --ignore-not-found --wait
+
+# --- Question 15: fat Dockerfile, no image on the nodes, no Deployment ---
+seed_template q15/Dockerfile 15/Dockerfile
+seed_template q15/app.sh 15/app.sh
+"${KCTL[@]}" -n image-lab delete deployment report --ignore-not-found --cascade=foreground --wait
+"${KCTL[@]}" -n image-lab delete pods --all --ignore-not-found --wait
+for n in "$CP_NODE" "$WORKER_NODE"; do
+	node_run "$n" "sudo crictl rmi docker.io/cks/report:1.0 >/dev/null 2>&1 || true" >/dev/null
+done
+
+# --- Question 16: source tree with fake secrets, generated at setup time ---
+# The values are random and never stored in the repo. Without --reset an
+# existing tree stays, so earlier answers are kept.
+if [ ! -f "$COURSE/16/.clean.sha256" ]; then
+	app="$COURSE/16/app"
+	rm -rf "$app"
+	mkdir -p "$app/config" "$app/scripts" "$app/certs" "$app/src"
+	cat >"$app/config/settings.py" <<EOF
+import os
+
+DEBUG = False
+REGION = os.environ.get("REGION", "eu-central-1")
+AWS_ACCESS_KEY_ID = "AKIA$(rand_chars 'A-Z2-7' 16)"
+AWS_SECRET_ACCESS_KEY = "$(rand_chars 'A-Za-z0-9' 40)"
+EOF
+	cat >"$app/scripts/deploy.sh" <<EOF
+#!/bin/sh
+export GITHUB_TOKEN=ghp_$(rand_chars 'A-Za-z0-9' 36)
+git push origin main
+EOF
+	openssl genrsa -out "$app/certs/dev.key" 2048 2>/dev/null
+	printf '# Inventory service\n\nSmall demo service.\n' >"$app/README.md"
+	printf 'flask==3.0.3\nrequests==2.32.3\n' >"$app/requirements.txt"
+	printf 'def health():\n    return "ok"\n' >"$app/src/main.py"
+	printf '[loggers]\nkeys=root\n' >"$app/config/logging.conf"
+	(cd "$COURSE/16" && for f in app/README.md app/requirements.txt app/src/main.py app/config/logging.conf; do
+		if command -v sha256sum >/dev/null 2>&1; then sha256sum "$f"; else shasum -a 256 "$f"; fi
+	done >.clean.sha256)
+	(cd "$COURSE" && find 16/app -type f | sort) | while read -r f; do mark_seeded "$f"; done
+	mark_seeded 16/.clean.sha256
+fi
 
 # === END QUESTION SEED RESOURCES ===
 

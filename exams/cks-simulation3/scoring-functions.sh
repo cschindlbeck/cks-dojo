@@ -630,4 +630,176 @@ score_q12() {
 	echo "  Question 12 score: $score / 8"
 }
 
+score_q13() {
+	print_header "Question 13 | Scan a Pod Manifest with kubesec (8 points)"
+	local score=0
+	local ns="kubesec-lab"
+	local report="$LOCAL_EXAM_DIR/13/kubesec.json"
+
+	local rep_ok="false"
+	jq -e '[.[] | select((.object // "") | startswith("Pod/kubesec-demo."))] as $o
+		| ($o | length) > 0 and all($o[]; .valid == true and .score >= 8 and ((.scoring.critical // []) | length) == 0)' "$report" >/dev/null 2>&1 && rep_ok="true"
+	check_criterion "kubesec.json: Pod/kubesec-demo is valid, score >= 8, no critical entries" "$rep_ok" && ((score += 2))
+
+	local pod
+	pod=$("${KCTL[@]}" -n "$ns" get pod kubesec-demo -o json 2>/dev/null)
+
+	local priv_ok="false" user_ok="false" res_ok="false" run_ok="false"
+	jq -e '(.spec.hostPID // false) == false
+		and all((.spec.containers + (.spec.initContainers // []))[]; (.securityContext.privileged // false) == false)' <<<"$pod" >/dev/null 2>&1 && priv_ok="true"
+	check_criterion "Live Pod is not privileged and has no hostPID" "$priv_ok" && ((score += 2))
+
+	jq -e '.spec.securityContext as $p | all(.spec.containers[];
+		((.securityContext.runAsNonRoot // $p.runAsNonRoot) == true)
+		and ((.securityContext.runAsUser // $p.runAsUser // 0) > 10000)
+		and .securityContext.readOnlyRootFilesystem == true
+		and ((.securityContext.capabilities.drop // []) | index("ALL")) != null)' <<<"$pod" >/dev/null 2>&1 && user_ok="true"
+	check_criterion "Live Pod: runAsNonRoot, UID > 10000, read-only root filesystem, drops ALL" "$user_ok" && ((score += 2))
+
+	jq -e '.spec.securityContext as $p | all(.spec.containers[];
+		(.resources.requests.cpu // "") != "" and (.resources.requests.memory // "") != ""
+		and (.resources.limits.cpu // "") != "" and (.resources.limits.memory // "") != ""
+		and ((.securityContext.seccompProfile.type // $p.seccompProfile.type // "") | IN("RuntimeDefault", "Localhost")))' <<<"$pod" >/dev/null 2>&1 && res_ok="true"
+	check_criterion "Live Pod: CPU and memory requests and limits, seccomp profile" "$res_ok" && ((score += 1))
+
+	jq -e '.status.phase == "Running" and (.spec.containers | length) == 1
+		and .spec.containers[0].image == "busybox:1.36"
+		and .spec.containers[0].command == ["sleep", "3600"]' <<<"$pod" >/dev/null 2>&1 && run_ok="true"
+	check_criterion "Pod is Running with image busybox:1.36 and command sleep 3600" "$run_ok" && ((score += 1))
+
+	Q13_SCORE=$score
+	echo "  Question 13 score: $score / 8"
+}
+
+score_q14() {
+	print_header "Question 14 | Lint a Deployment with KubeLinter (7 points)"
+	local score=0
+	local ns="lint-lab" dir="$LOCAL_EXAM_DIR/14"
+	local file="$dir/deployment.yaml"
+
+	local lint_ok="false" tmp
+	if ! command -v kube-linter >/dev/null 2>&1; then
+		check_criterion "kube-linter is not installed: install it (brew install kube-linter) to score this question" "false"
+	else
+		tmp=$(mktemp -d)
+		[ -f "$file" ] && ! grep -q 'ignore-check.kube-linter.io' "$file" &&
+			[ -z "$(find "$dir" -maxdepth 1 -name '*kube-linter.y*ml' 2>/dev/null)" ] &&
+			(cd "$tmp" && kube-linter lint "$file" >/dev/null 2>&1) && lint_ok="true"
+		rm -rf "$tmp"
+		check_criterion "kube-linter lint exits 0 on deployment.yaml, no ignore annotations, no config file" "$lint_ok" && ((score += 3))
+	fi
+
+	local txt_ok="false"
+	grep -qi 'no lint errors found' "$dir/lint.txt" 2>/dev/null && ! grep -Eqi 'found [0-9]+ lint errors|\(check: ' "$dir/lint.txt" && txt_ok="true"
+	check_criterion "lint.txt says no lint errors were found" "$txt_ok" && ((score += 1))
+
+	local want_image="" live_ok="false"
+	want_image=$("${KCTL[@]}" create --dry-run=client -f "$file" -o json 2>/dev/null |
+		jq -rs '[.[] | if .kind == "List" then .items[] else . end | select(.kind == "Deployment" and .metadata.name == "lint-demo")][0].spec.template.spec.containers[0].image // ""')
+	if [ "$lint_ok" = "true" ] && [ -n "$want_image" ]; then
+		"${KCTL[@]}" -n "$ns" get deployment lint-demo -o json 2>/dev/null |
+			jq -e --arg i "$want_image" '.spec.template.spec.containers[0].image == $i and (.status.availableReplicas // 0) >= 1' >/dev/null 2>&1 && live_ok="true"
+	fi
+	check_criterion "Deployment lint-demo in $ns uses the image of the file and is available" "$live_ok" && ((score += 3))
+
+	Q14_SCORE=$score
+	echo "  Question 14 score: $score / 7"
+}
+
+score_q15() {
+	print_header "Question 15 | Minimize the Base Image (8 points)"
+	local score=0
+	local ns="image-lab" img="docker.io/cks/report:1.0" max_size=10000000
+
+	local n info user size user_ok="false" size_ok="false"
+	for n in "$CP_NODE" "$WORKER_NODE"; do
+		info=$(node_run "$n" "sudo crictl inspecti $img 2>/dev/null" | jq -r '[.info.imageSpec.config.User // "", .status.size // "0"] | @tsv' 2>/dev/null)
+		IFS=$'\t' read -r user size <<<"$info"
+		if [[ "$user" =~ ^10001(:.*)?$ ]]; then
+			user_ok="true"
+			[[ "$size" =~ ^[0-9]+$ ]] && [ "$size" -lt "$max_size" ] && size_ok="true"
+		fi
+	done
+	check_criterion "Image cks/report:1.0 on a node has user 10001" "$user_ok" && ((score += 2))
+	check_criterion "Image size is under 10 MB" "$size_ok" && ((score += 1))
+
+	local pod alpine_ok="false" dep_ok="false" id_ok="false" out
+	pod=$(running_pod "$ns" report)
+	if [ -n "$pod" ]; then
+		"${KCTL[@]}" -n "$ns" exec "$pod" -- test -f /etc/alpine-release >/dev/null 2>&1 && alpine_ok="true"
+		out=$("${KCTL[@]}" -n "$ns" exec "$pod" -- id -u 2>/dev/null | tr -d '\r[:space:]')
+		[ "$out" = "10001" ] && id_ok="true"
+	fi
+	check_criterion "Container has /etc/alpine-release" "$alpine_ok" && ((score += 1))
+
+	"${KCTL[@]}" -n "$ns" get deployment report -o json 2>/dev/null |
+		jq -e '.spec.template.spec.containers | any(.imagePullPolicy == "Never" and (.image == "cks/report:1.0" or .image == "docker.io/cks/report:1.0"))' >/dev/null 2>&1 && dep_ok="true"
+	check_criterion "Deployment report: imagePullPolicy Never, image cks/report:1.0" "$dep_ok" && ((score += 1))
+	check_criterion "Pod is Running and id -u is 10001" "$id_ok" && ((score += 2))
+
+	local df_ok="false" df="$LOCAL_EXAM_DIR/15/Dockerfile"
+	[ -s "$df" ] && ! grep -Eiq 'apt-get|apk +add' "$df" && grep -Eiq '^[[:space:]]*USER[[:space:]]+[^[:space:]]' "$df" && df_ok="true"
+	check_criterion "Dockerfile has no apt-get or apk add and has a USER line" "$df_ok" && ((score += 1))
+
+	Q15_SCORE=$score
+	echo "  Question 15 score: $score / 8"
+}
+
+# Prints the SHA256 hex digest of a file.
+file_sha256() {
+	if command -v sha256sum >/dev/null 2>&1; then
+		sha256sum "$1" | cut -d' ' -f1
+	else
+		shasum -a 256 "$1" | cut -d' ' -f1
+	fi
+}
+
+score_q16() {
+	print_header "Question 16 | Find Leaked Secrets with Trivy (8 points)"
+	local score=0
+	local dir="$LOCAL_EXAM_DIR/16" app="$LOCAL_EXAM_DIR/16/app"
+	local expected="app/certs/dev.key
+app/config/settings.py
+app/scripts/deploy.sh"
+
+	local rep_ok="false" f
+	if [ -s "$dir/secrets.json" ]; then
+		rep_ok="true"
+		for f in certs/dev.key config/settings.py scripts/deploy.sh; do
+			jq -e --arg f "$f" 'any(.Results[]?; ((.Target // "") == $f or ((.Target // "") | endswith("/" + $f))) and ((.Secrets // []) | length) > 0)' "$dir/secrets.json" >/dev/null 2>&1 || rep_ok="false"
+		done
+	fi
+	check_criterion "secrets.json has findings for the 3 files with secrets" "$rep_ok" && ((score += 2))
+
+	local list_ok="false" got
+	got=$(read_lines "$dir/files.txt" | sed -e 's#^\./##' -e 's#^app/##' -e 's#^#app/#' | sort -u)
+	[ "$got" = "$expected" ] && list_ok="true"
+	check_criterion "files.txt lists the 3 files with secrets" "$list_ok" && ((score += 2))
+
+	local clean_ok="false" tmp
+	if ! command -v trivy >/dev/null 2>&1; then
+		check_criterion "trivy is not installed: install it (brew install trivy) to score this question" "false"
+	else
+		if [ -f "$app/config/settings.py" ]; then
+			tmp=$(mktemp -d)
+			(cd "$tmp" && trivy fs --quiet --scanners secret --format json "$app" 2>/dev/null) |
+				jq -e '[.Results[]?.Secrets[]?] | length == 0' >/dev/null 2>&1 && clean_ok="true"
+			rm -rf "$tmp"
+		fi
+		check_criterion "New trivy scan of app/ finds no secrets and config/settings.py still exists" "$clean_ok" && ((score += 3))
+	fi
+
+	local same_ok="false" sum rel
+	if [ "$clean_ok" = "true" ] && [ -s "$dir/.clean.sha256" ]; then
+		same_ok="true"
+		while read -r sum rel; do
+			[ "$(file_sha256 "$dir/$rel" 2>/dev/null)" = "$sum" ] || same_ok="false"
+		done <"$dir/.clean.sha256"
+	fi
+	check_criterion "Clean files are unchanged" "$same_ok" && ((score += 1))
+
+	Q16_SCORE=$score
+	echo "  Question 16 score: $score / 8"
+}
+
 # === END SCORING FUNCTIONS ===
