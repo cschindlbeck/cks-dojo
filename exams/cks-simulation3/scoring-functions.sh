@@ -534,15 +534,16 @@ score_q10() {
 	local mount="false"
 	"${KCTL[@]}" -n "$ns" get deployment billing -o json 2>/dev/null |
 		jq -e '.spec.template.spec as $s
-			| [$s.volumes[]? | select(.secret.secretName == "billing-db" and .secret.defaultMode == 256) | .name] as $v
+			| [$s.volumes[]? | select(.secret.secretName == "billing-db" and (.secret.defaultMode == 256 or ((.secret.items // []) | length > 0 and all(.[]; .mode == 256)))) | .name] as $v
 			| any($s.containers[].volumeMounts[]?; .mountPath == "/etc/billing/db" and .readOnly == true and ([.name] | inside($v)))' >/dev/null 2>&1 && mount="true"
 	check_criterion "Secret billing-db is mounted read-only at /etc/billing/db with mode 0400" "$mount" && ((score += 2))
 
-	local pod file_ok="false" env_ok="false" out
+	local pod file_ok="false" env_ok="false" out mode
 	pod=$(running_pod "$ns" billing)
 	if [ -n "$pod" ]; then
-		out=$("${KCTL[@]}" -n "$ns" exec "$pod" -- sh -c 'cat /etc/billing/db/password; echo; stat -L -c %a /etc/billing/db/password' 2>/dev/null)
-		[ "$(sed -n 1p <<<"$out")" = "$pw" ] && [ "$(sed -n 2p <<<"$out")" = "400" ] && file_ok="true"
+		out=$("${KCTL[@]}" -n "$ns" exec "$pod" -- cat /etc/billing/db/password 2>/dev/null)
+		mode=$("${KCTL[@]}" -n "$ns" exec "$pod" -- stat -L -c %a /etc/billing/db/password 2>/dev/null)
+		[ "$out" = "$pw" ] && [ "$mode" = "400" ] && file_ok="true"
 		out=$("${KCTL[@]}" -n "$ns" exec "$pod" -- env 2>/dev/null)
 		grep -q '^LOG_LEVEL=' <<<"$out" && grep -q '^DB_HOST=' <<<"$out" && ! grep -q '^DB_PASSWORD=' <<<"$out" && env_ok="true"
 	fi
