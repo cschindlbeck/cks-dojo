@@ -122,3 +122,139 @@ goes into the `Authorization: Bearer` header. The Role of `inventory` allows
 `get` and `list` on Pods in `api-lab`, so the call returns a `PodList`.
 
 ---
+
+## Question 4 | Bootstrap Token for Worker Nodes
+
+**Solution:**
+
+```bash
+cat <<'YAML' | k apply -f -
+apiVersion: v1
+kind: Secret
+metadata:
+  name: bootstrap-token-dojo42
+  namespace: kube-system
+type: bootstrap.kubernetes.io/token
+stringData:
+  token-id: dojo42
+  token-secret: 8a5f1c3e9b7d2f40
+  usage-bootstrap-authentication: "true"
+  usage-bootstrap-signing: "false"
+  auth-extra-groups: system:bootstrappers:cks-workers
+  expiration: "EXPIRATION"
+YAML
+```
+
+Replace `EXPIRATION` before you apply it, for example with
+`$(date -u -d '+12 hours' +%Y-%m-%dT%H:%M:%SZ)` on Linux or
+`$(date -u -v+12H +%Y-%m-%dT%H:%M:%SZ)` on macOS. Then bind the group:
+
+```bash
+k create clusterrolebinding cks-workers-node-bootstrapper \
+  --clusterrole=system:node-bootstrapper --group=system:bootstrappers:cks-workers
+```
+
+The same token with `kubeadm` on the control-plane node (use this instead of
+the Secret):
+
+```bash
+minikube ssh -p cks-dojo -n cks-dojo
+sudo /var/lib/minikube/binaries/*/kubeadm token create dojo42.8a5f1c3e9b7d2f40 \
+  --ttl 12h --usages authentication --groups system:bootstrappers:cks-workers \
+  --kubeconfig /etc/kubernetes/admin.conf
+exit
+```
+
+Check it:
+
+```bash
+k --token dojo42.8a5f1c3e9b7d2f40 auth whoami
+k auth can-i create certificatesigningrequests --as system:bootstrap:dojo42 --as-group system:bootstrappers:cks-workers   # yes
+k auth can-i list secrets -A --as system:bootstrap:dojo42 --as-group system:bootstrappers:cks-workers                     # no
+```
+
+**Explanation:** A bootstrap token is a Secret `bootstrap-token-<id>` in
+`kube-system` with the type `bootstrap.kubernetes.io/token`. The API server
+accepts it as the user `system:bootstrap:<id>`, in the groups `system:bootstrappers`
+and the ones in `auth-extra-groups`, only while it has not expired. Set
+`usage-bootstrap-signing` to off: signing is only for the `cluster-info`
+discovery, and an authentication token should not have more uses. A short
+`expiration` limits the damage when the token leaks. The ClusterRole
+`system:node-bootstrapper` allows only CSR calls, so the group cannot read
+Secrets. When you run `k --token`, kubectl may still send the client
+certificate of your kubeconfig. Then `whoami` shows the admin, not the token
+user. Use a kubeconfig with only the server and the CA, as scoring does.
+
+---
+
+## Question 5 | Scope ClusterRoles with RoleBindings
+
+**Solution:**
+
+```bash
+k create rolebinding sre-view --clusterrole=view --group=sre -n sre-prod
+k create rolebinding sre-view --clusterrole=view --group=sre -n sre-staging
+k create rolebinding sre-staging-edit --clusterrole=edit --group=sre -n sre-staging
+k create clusterrole node-reader --verb=get,list,watch --resource=nodes
+k create clusterrolebinding sre-node-reader --clusterrole=node-reader --group=sre
+k delete clusterrolebinding sre-edit
+```
+
+Check it:
+
+```bash
+k auth can-i create deployments -n sre-staging --as=alex --as-group=sre   # yes
+k auth can-i create deployments -n sre-prod --as=alex --as-group=sre      # no
+k auth can-i create deployments -n default --as=alex --as-group=sre       # no
+k auth can-i list pods -n sre-prod --as=alex --as-group=sre               # yes
+k auth can-i watch nodes --as=alex --as-group=sre                         # yes
+k auth can-i delete nodes --as=alex --as-group=sre                        # no
+```
+
+**Explanation:** A RoleBinding to a ClusterRole gives the rules of the
+ClusterRole only in the namespace of the RoleBinding. So one reusable
+ClusterRole (`view`, `edit`) can be scoped per namespace. Nodes are not
+namespaced, so reading them needs a ClusterRoleBinding. Add the new bindings
+before you delete `sre-edit`, so the team keeps access during the change.
+Rights only add up, so the ClusterRoleBinding `sre-edit` must go, or the
+group could still edit everywhere.
+
+---
+
+## Question 6 | Remove Impersonation and Wildcards
+
+**Solution:**
+
+```bash
+k edit clusterrole platform-ops
+```
+
+```yaml
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets", "daemonsets"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["pods", "pods/log"]
+    verbs: ["get", "list", "watch"]
+```
+
+Check it:
+
+```bash
+SA=system:serviceaccount:platform:ops-bot
+k auth can-i impersonate users --as $SA                          # no
+k auth can-i impersonate serviceaccounts --as $SA                # no
+k auth can-i create clusterrolebindings --as $SA                 # no
+k auth can-i patch deployments.apps -n platform --as $SA         # yes
+k auth can-i get pods --subresource=log -n platform --as $SA     # yes
+```
+
+**Explanation:** `impersonate` lets a subject act as any user, group or
+ServiceAccount in its scope, including `system:masters`, so it is a full
+cluster takeover. Write access to ClusterRoleBindings allows the same: the
+subject can bind `cluster-admin` to itself. The `*` on `apps` also covers
+resources you did not name, and new ones in later versions. List the
+resources and verbs instead (least privilege). The rule for `pods` stays as it
+was. Change the ClusterRole only: the binding already points to the right
+subject.

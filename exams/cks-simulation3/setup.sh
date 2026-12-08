@@ -133,6 +133,21 @@ done
 restore_seed "$SEED/q03-api-lab.yaml"
 WAIT_DEPLOYS+=(api-lab/inventory-app)
 
+# --- Question 4: no bootstrap token, no node-bootstrapper binding ---
+"${KCTL[@]}" -n kube-system delete secret bootstrap-token-dojo42 --ignore-not-found
+"${KCTL[@]}" delete clusterrolebinding cks-workers-node-bootstrapper --ignore-not-found
+
+# --- Question 5: sre group with cluster-wide edit ---
+restore_seed "$SEED/q05-sre.yaml"
+for ns in sre-prod sre-staging; do
+	"${KCTL[@]}" -n "$ns" delete rolebinding sre-view sre-staging-edit --ignore-not-found
+done
+"${KCTL[@]}" delete clusterrolebinding sre-node-reader --ignore-not-found
+"${KCTL[@]}" delete clusterrole node-reader --ignore-not-found
+
+# --- Question 6: ops-bot with a too broad ClusterRole ---
+restore_seed "$SEED/q06-platform.yaml"
+
 # === END QUESTION SEED RESOURCES ===
 
 # Wait for the seeded workloads, so the exam starts with running Pods.

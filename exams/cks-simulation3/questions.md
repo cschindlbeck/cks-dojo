@@ -90,3 +90,95 @@ call the API server with `curl`, not with `kubectl`.
    `./exam/course/3/curl.sh`.
 
 ---
+
+## Question 4 | Bootstrap Token for Worker Nodes | 7 points
+
+|                     |                                                      |
+| ------------------- | ---------------------------------------------------- |
+| **Points**          | 7                                                    |
+| **CKS Domain**      | Cluster Hardening                                    |
+| **CKS Weight**      | 15%                                                  |
+| **Namespace**       | `kube-system`                                        |
+| **Resources**       | Secret `bootstrap-token-dojo42`, ClusterRoleBinding `cks-workers-node-bootstrapper` |
+| **File to create**  | -                                                    |
+
+### Task
+
+New worker nodes join the cluster with a bootstrap token. Prepare one.
+
+1. Create the bootstrap token `dojo42.8a5f1c3e9b7d2f40`. It must only
+   authenticate (no signing), belong to the extra group
+   `system:bootstrappers:cks-workers`, and expire within 24 hours.
+2. Let the group `system:bootstrappers:cks-workers` create
+   CertificateSigningRequests for node bootstrapping. Create the
+   ClusterRoleBinding `cks-workers-node-bootstrapper` to the ClusterRole
+   `system:node-bootstrapper`. Give the group no other rights.
+
+You can create the token as a Secret in `kube-system`, or with `kubeadm token
+create` on the control-plane node (`minikube ssh -p cks-dojo -n cks-dojo`).
+On this node, `kubeadm` is not in the `PATH`. It is in
+`/var/lib/minikube/binaries/<version>/` and needs `--kubeconfig
+/etc/kubernetes/admin.conf`.
+
+---
+
+## Question 5 | Scope ClusterRoles with RoleBindings | 8 points
+
+|                     |                                                      |
+| ------------------- | ---------------------------------------------------- |
+| **Points**          | 8                                                    |
+| **CKS Domain**      | Cluster Hardening                                    |
+| **CKS Weight**      | 15%                                                  |
+| **Namespace**       | `sre-prod`, `sre-staging`                            |
+| **Resources**       | ClusterRoleBinding, RoleBindings, ClusterRole        |
+| **File to create**  | -                                                    |
+
+### Task
+
+The Group `sre` has the ClusterRoleBinding `sre-edit` to the ClusterRole `edit`.
+So its members can edit objects in every namespace. Reduce this to what the
+team needs:
+
+- `view` in `sre-prod` and `sre-staging`. Use the built-in ClusterRole `view`
+  and one RoleBinding `sre-view` in each namespace.
+- `edit` in `sre-staging` only. Use the built-in ClusterRole `edit` and the
+  RoleBinding `sre-staging-edit`.
+- Read access to nodes in the whole cluster: `get`, `list` and `watch` on
+  `nodes`. Create the ClusterRole `node-reader` and the ClusterRoleBinding
+  `sre-node-reader`. Do not allow any other verb.
+- Delete the ClusterRoleBinding `sre-edit`.
+
+Check your work with `kubectl auth can-i ... --as=alex --as-group=sre`.
+
+---
+
+## Question 6 | Remove Impersonation and Wildcards | 7 points
+
+|                     |                                                      |
+| ------------------- | ---------------------------------------------------- |
+| **Points**          | 7                                                    |
+| **CKS Domain**      | Cluster Hardening                                    |
+| **CKS Weight**      | 15%                                                  |
+| **Namespace**       | `platform`                                           |
+| **Resources**       | ClusterRole `platform-ops`                           |
+| **File to create**  | -                                                    |
+
+### Task
+
+The ServiceAccount `ops-bot` in `platform` manages workloads. It gets its
+rights from the ClusterRole `platform-ops`, bound by the ClusterRoleBinding
+`platform-ops`. A review found `*` rules, rights to impersonate, and rights over
+RBAC objects.
+
+Change only the ClusterRole `platform-ops` so that `ops-bot`:
+
+- keeps `get`, `list`, `watch`, `create`, `update`, `patch` and `delete` on
+  `deployments`, `statefulsets` and `daemonsets`,
+- keeps `get`, `list` and `watch` on `pods` and `pods/log`,
+- has no `*` in `apiGroups`, `resources` or `verbs` of any rule,
+- cannot impersonate users, groups or ServiceAccounts,
+- cannot change ClusterRoleBindings or Roles.
+
+Do not change the ClusterRoleBinding, and do not create new bindings.
+
+---

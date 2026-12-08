@@ -93,19 +93,22 @@ score_q1() {
 	api_ip=$("${KCTL[@]}" -n tenant-a get svc api-svc -o jsonpath='{.spec.clusterIP}' 2>/dev/null)
 	web_ip=$("${KCTL[@]}" -n tenant-b get svc web-svc -o jsonpath='{.spec.clusterIP}' 2>/dev/null)
 
-	out=$(run_probe tenant-b q1-probe-b "app=q1-probe" "wget -q -T 4 -O /dev/null http://$api_ip $reach")
+	out=""
+	[ -n "$api_ip" ] && out=$(run_probe tenant-b q1-probe-b "app=q1-probe" "wget -q -T 4 -O /dev/null http://$api_ip $reach")
 	if check_criterion "A Pod in tenant-b cannot reach api-svc.tenant-a" "$(probe_says BLOCKED "$out")"; then
 		((score += 2))
 		denied=true
 	fi
 
-	out=$(run_probe observability q1-probe-obs "app=q1-probe" "wget -q -T 4 -O /dev/null http://$api_ip $reach")
+	out=""
+	[ -n "$api_ip" ] && out=$(run_probe observability q1-probe-obs "app=q1-probe" "wget -q -T 4 -O /dev/null http://$api_ip $reach")
 	if check_criterion "A Pod in observability without app=prometheus cannot reach api-svc.tenant-a" "$(probe_says BLOCKED "$out")"; then
 		((score += 1))
 		denied=true
 	fi
 
-	out=$(run_probe tenant-a q1-probe-a "app=q1-probe" "wget -q -T 4 -O /dev/null http://$web_ip $reach")
+	out=""
+	[ -n "$web_ip" ] && out=$(run_probe tenant-a q1-probe-a "app=q1-probe" "wget -q -T 4 -O /dev/null http://$web_ip $reach")
 	if check_criterion "A Pod in tenant-a cannot reach web-svc.tenant-b" "$(probe_says BLOCKED "$out")"; then
 		((score += 1))
 		denied=true
@@ -236,6 +239,150 @@ score_q3() {
 
 	Q3_SCORE=$score
 	echo "  Question 3 score: $score / 7"
+}
+
+score_q4() {
+	print_header "Question 4 | Bootstrap Token for Worker Nodes (7 points)"
+	local score=0
+	local token="dojo42.8a5f1c3e9b7d2f40" group="system:bootstrappers:cks-workers"
+	local sec
+	sec=$("${KCTL[@]}" -n kube-system get secret bootstrap-token-dojo42 -o json 2>/dev/null)
+
+	local fields_ok="false"
+	jq -e '.type == "bootstrap.kubernetes.io/token"
+		and (.data["token-id"] | @base64d) == "dojo42"
+		and (.data["token-secret"] | @base64d) == "8a5f1c3e9b7d2f40"
+		and ((.data["usage-bootstrap-authentication"] // "" | @base64d) == "true")
+		and ((.data["usage-bootstrap-signing"] // "" | @base64d) != "true")' <<<"$sec" >/dev/null 2>&1 && fields_ok="true"
+	check_criterion "Secret bootstrap-token-dojo42 has the right type and fields, signing is off" "$fields_ok" && ((score += 2))
+
+	local exp_ok="false"
+	jq -e --arg g "$group" '((.data["auth-extra-groups"] // "" | @base64d) | split(",") | index($g)) != null
+		and ((.data.expiration // "" | @base64d | fromdateiso8601) as $e
+			| (.metadata.creationTimestamp | fromdateiso8601) as $c
+			| $e > $c and $e <= $c + 86400 + 60)' <<<"$sec" >/dev/null 2>&1 && exp_ok="true"
+	check_criterion "Token has the extra group $group and expires within 24 hours of creation" "$exp_ok" && ((score += 1))
+
+	local who="false" server ca_file out
+	server=$("${KCTL[@]}" config view --minify -o jsonpath='{.clusters[0].cluster.server}' 2>/dev/null)
+	ca_file=$(mktemp)
+	cluster_ca >"$ca_file"
+	out=$(KUBECONFIG=/dev/null kubectl --server="$server" --certificate-authority="$ca_file" --token="$token" auth whoami -o json 2>/dev/null)
+	rm -f "$ca_file"
+	jq -e --arg g "$group" '.status.userInfo.username == "system:bootstrap:dojo42"
+		and (.status.userInfo.groups | index($g)) != null' <<<"$out" >/dev/null 2>&1 && who="true"
+	# The API server caches a valid token for a short time after its Secret is deleted.
+	check_criterion "The token authenticates as system:bootstrap:dojo42 with the extra group" "$who" &&
+		[ "$fields_ok" = "true" ] && ((score += 2))
+
+	local rbac_ok="false"
+	if [ "$("${KCTL[@]}" get clusterrolebinding cks-workers-node-bootstrapper -o json 2>/dev/null |
+		jq -r --arg g "$group" 'select(.roleRef.kind == "ClusterRole" and .roleRef.name == "system:node-bootstrapper"
+			and any(.subjects[]?; .kind == "Group" and .name == $g)) | "ok"')" = "ok" ] &&
+		[ "$(can_i system:bootstrap:dojo42 create certificatesigningrequests --as-group="$group")" = "yes" ] &&
+		[ "$(can_i system:bootstrap:dojo42 list secrets -A --as-group="$group")" = "no" ]; then
+		rbac_ok="true"
+	fi
+	check_criterion "The group can create CSRs through cks-workers-node-bootstrapper but cannot list Secrets" "$rbac_ok" && ((score += 2))
+
+	Q4_SCORE=$score
+	echo "  Question 4 score: $score / 7"
+}
+
+score_q5() {
+	print_header "Question 5 | Scope ClusterRoles with RoleBindings (8 points)"
+	local score=0
+	local v
+	sre() {
+		local verb="$1"
+		shift
+		can_i alex "$verb" "$@" --as-group=sre
+	}
+
+	local edit_gone="false"
+	"${KCTL[@]}" get clusterrolebinding sre-edit >/dev/null 2>&1 || edit_gone="true"
+	local no_default="false"
+	[ "$(sre create deployments.apps -n default)" = "no" ] && no_default="true"
+	check_criterion "sre-edit is deleted and sre cannot create Deployments in default" \
+		"$([ "$edit_gone" = "true" ] && [ "$no_default" = "true" ] && echo true || echo false)" && ((score += 2))
+
+	local view="true" ns
+	for ns in sre-prod sre-staging; do
+		[ "$(sre get pods -n "$ns")" = "yes" ] || view="false"
+		[ "$(sre list deployments.apps -n "$ns")" = "yes" ] || view="false"
+	done
+	check_criterion "sre can view in sre-prod and sre-staging" \
+		"$([ "$view" = "true" ] && [ "$edit_gone" = "true" ] && echo true || echo false)" && ((score += 2))
+
+	local edit_ok="true"
+	for v in create update delete; do
+		[ "$(sre "$v" deployments.apps -n sre-staging)" = "yes" ] || edit_ok="false"
+	done
+	for v in create update delete; do
+		[ "$(sre "$v" deployments.apps -n sre-prod)" = "no" ] || edit_ok="false"
+	done
+	check_criterion "sre can edit in sre-staging and cannot edit in sre-prod" "$edit_ok" && ((score += 2))
+
+	local nodes="true"
+	for v in get list watch; do
+		[ "$(sre "$v" nodes)" = "yes" ] || nodes="false"
+	done
+	[ "$(sre delete nodes)" = "no" ] || nodes="false"
+	check_criterion "sre can get, list and watch nodes but cannot delete them" "$nodes" && ((score += 2))
+
+	Q5_SCORE=$score
+	echo "  Question 5 score: $score / 8"
+}
+
+score_q6() {
+	print_header "Question 6 | Remove Impersonation and Wildcards (7 points)"
+	local score=0
+	local sa="system:serviceaccount:platform:ops-bot"
+	local v r
+
+	local keeps="true"
+	for v in get list watch create update patch delete; do
+		for r in deployments.apps statefulsets.apps daemonsets.apps; do
+			[ "$(can_i "$sa" "$v" "$r" -n platform)" = "yes" ] || keeps="false"
+		done
+	done
+	for v in get list watch; do
+		[ "$(can_i "$sa" "$v" pods -n platform)" = "yes" ] || keeps="false"
+		[ "$(can_i "$sa" "$v" pods --subresource=log -n platform)" = "yes" ] || keeps="false"
+	done
+
+	local no_imp="true"
+	for r in users groups serviceaccounts; do
+		[ "$(can_i "$sa" impersonate "$r")" = "no" ] || no_imp="false"
+	done
+	local no_rbac="true"
+	for v in create update patch delete bind escalate; do
+		[ "$(can_i "$sa" "$v" clusterrolebindings.rbac.authorization.k8s.io)" = "no" ] || no_rbac="false"
+		[ "$(can_i "$sa" "$v" roles.rbac.authorization.k8s.io -n platform)" = "no" ] || no_rbac="false"
+	done
+	local no_wild="false"
+	"${KCTL[@]}" get clusterrole platform-ops -o json 2>/dev/null |
+		jq -e '[.rules[] | (.apiGroups // [])[], (.resources // [])[], (.verbs // [])[]] | all(. != "*")' >/dev/null 2>&1 && no_wild="true"
+	local fixed="false"
+	[ "$no_imp" = "true" ] && [ "$no_rbac" = "true" ] && [ "$no_wild" = "true" ] && fixed="true"
+
+	check_criterion "ops-bot keeps its rights on workloads and Pods" "$keeps" && [ "$fixed" = "true" ] && ((score += 2))
+	check_criterion "ops-bot cannot impersonate users, groups or ServiceAccounts" "$no_imp" && [ "$keeps" = "true" ] && ((score += 2))
+	check_criterion "ops-bot cannot change ClusterRoleBindings or Roles" "$no_rbac" && [ "$keeps" = "true" ] && ((score += 1))
+	check_criterion "platform-ops has no * in apiGroups, resources or verbs" "$no_wild" && [ "$keeps" = "true" ] && ((score += 1))
+
+	local same="false" subj
+	subj=$({
+		"${KCTL[@]}" get clusterrolebindings -o json
+		"${KCTL[@]}" get rolebindings -A -o json
+	} 2>/dev/null | jq -s -c '[.[].items[] | select(any(.subjects[]?; .kind == "ServiceAccount" and .name == "ops-bot"))
+		| [.kind, .metadata.name, .roleRef.kind, .roleRef.name]]')
+	[ "$subj" = '[["ClusterRoleBinding","platform-ops","ClusterRole","platform-ops"]]' ] && same="true"
+	check_criterion "CRB platform-ops is unchanged and no other binding grants rights to ops-bot" "$same" &&
+		[ "$keeps" = "true" ] && [ "$fixed" = "true" ] && ((score += 1))
+
+	Q6_SCORE=$score
+	echo "  Question 6 score: $score / 7"
 }
 
 # === END SCORING FUNCTIONS ===
