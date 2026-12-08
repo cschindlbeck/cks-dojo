@@ -10,7 +10,6 @@ KCTL=(kubectl --context "$MINIKUBE_PROFILE")
 SEED="$EXAM_DIR/manifests/setup"
 COURSE="$REPO_ROOT/exam/course"
 CP_NODE="$MINIKUBE_PROFILE"
-# shellcheck disable=SC2034 # used by later question blocks
 WORKER_NODE="${MINIKUBE_PROFILE}-m02"
 
 # Puts the objects of a seed manifest back to exactly this content, one
@@ -147,6 +146,41 @@ done
 
 # --- Question 6: ops-bot with a too broad ClusterRole ---
 restore_seed "$SEED/q06-platform.yaml"
+
+# --- Question 7: legacy sshd drop-in and a backdoor key on the worker node ---
+key_dir=$(mktemp -d)
+ssh-keygen -q -t ed25519 -N "" -C "backdoor@203.0.113.66" -f "$key_dir/k"
+backdoor_key=$(cat "$key_dir/k.pub")
+rm -rf "$key_dir"
+q7_out=$(node_run "$WORKER_NODE" "
+set -e
+cfg=/etc/ssh/sshd_config
+[ -f \$cfg.cks-dojo-orig ] || sudo cp -p \$cfg \$cfg.cks-dojo-orig
+sudo cp -p \$cfg.cks-dojo-orig \$cfg
+sudo rm -f /etc/ssh/sshd_config.d/*.conf
+printf 'PermitRootLogin yes\\nPasswordAuthentication yes\\nPermitEmptyPasswords yes\\nMaxAuthTries 10\\n' | sudo tee /etc/ssh/sshd_config.d/10-legacy.conf >/dev/null
+sudo mkdir -p /root/.ssh
+sudo chmod 700 /root/.ssh
+sudo touch /root/.ssh/authorized_keys
+sudo chmod 600 /root/.ssh/authorized_keys
+sudo sed -i '/backdoor@203.0.113.66/d' /root/.ssh/authorized_keys
+echo '$backdoor_key' | sudo tee -a /root/.ssh/authorized_keys >/dev/null
+sudo mkdir -p /run/sshd
+sudo sshd -t || { echo Q7_SSHD_INVALID; exit 1; }
+if sudo systemctl is-active --quiet ssh; then sudo systemctl reload ssh; else sudo systemctl restart ssh; fi
+echo Q7_OK")
+grep -q Q7_OK <<<"$q7_out" || {
+	echo "Error: could not seed Question 7 on $WORKER_NODE" >&2
+	echo "$q7_out" >&2
+	exit 1
+}
+
+# --- Question 8: Unconfined sandbox-tool, no seccomp profile on the nodes ---
+for n in "$CP_NODE" "$WORKER_NODE"; do
+	node_run "$n" "sudo rm -f /var/lib/kubelet/seccomp/profiles/no-unshare.json; sudo mkdir -p /var/lib/kubelet/seccomp/profiles" >/dev/null
+done
+restore_seed "$SEED/q08-seccomp-lab.yaml"
+WAIT_DEPLOYS+=(seccomp-lab/sandbox-tool)
 
 # === END QUESTION SEED RESOURCES ===
 

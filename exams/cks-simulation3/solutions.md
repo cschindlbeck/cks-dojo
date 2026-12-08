@@ -258,3 +258,97 @@ resources you did not name, and new ones in later versions. List the
 resources and verbs instead (least privilege). The rule for `pods` stays as it
 was. Change the ClusterRole only: the binding already points to the right
 subject.
+
+---
+
+## Question 7 | SSH Hardening
+
+**Solution:**
+
+```bash
+minikube ssh -p cks-dojo -n cks-dojo-m02
+```
+
+```bash
+grep -n Include /etc/ssh/sshd_config
+sudo sshd -T | grep -E '^(permitrootlogin|passwordauthentication|permitemptypasswords|maxauthtries) '
+sudo grep -rn -iE 'PermitRootLogin|PasswordAuthentication|PermitEmptyPasswords|MaxAuthTries' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/
+sudo vi /etc/ssh/sshd_config.d/10-legacy.conf
+```
+
+```
+PermitRootLogin no
+PasswordAuthentication no
+PermitEmptyPasswords no
+MaxAuthTries 3
+```
+
+```bash
+sudo sed -i '/backdoor@/d' /root/.ssh/authorized_keys
+sudo sshd -t && sudo systemctl reload ssh
+sudo sshd -T | grep -E '^(permitrootlogin|passwordauthentication|permitemptypasswords|maxauthtries) '
+exit
+```
+
+Test from a second terminal: `minikube ssh -p cks-dojo -n cks-dojo-m02 -- true`.
+
+**Explanation:** sshd reads the `Include` line first and uses the first value
+of each keyword. So `10-legacy.conf` wins over `/etc/ssh/sshd_config`: a
+`PermitRootLogin no` in the main file has no effect while the drop-in says
+`yes`. Change the drop-in. `sshd -t` checks the syntax, so a typo cannot stop
+sshd on reload. Keep `PubkeyAuthentication` on: `minikube ssh` logs in as
+the user `docker` with a key. `PasswordAuthentication no` does not affect
+it. Root login is off, but key login of other users stays. The reload keeps
+open sessions.
+
+---
+
+## Question 8 | Write a seccomp Profile
+
+**Solution:**
+
+```bash
+mkdir -p exam/course/8
+cat > exam/course/8/no-unshare.json <<'JSON'
+{
+  "defaultAction": "SCMP_ACT_ALLOW",
+  "syscalls": [
+    {
+      "names": ["unshare", "setns"],
+      "action": "SCMP_ACT_ERRNO"
+    }
+  ]
+}
+JSON
+
+for n in cks-dojo cks-dojo-m02; do
+  minikube cp -p cks-dojo exam/course/8/no-unshare.json $n:/var/lib/kubelet/seccomp/profiles/no-unshare.json
+done
+
+k -n seccomp-lab edit deployment sandbox-tool
+```
+
+```yaml
+      securityContext:
+        seccompProfile:
+          type: Localhost
+          localhostProfile: profiles/no-unshare.json
+```
+
+Check it:
+
+```bash
+k -n seccomp-lab rollout status deployment sandbox-tool
+POD=$(k -n seccomp-lab get pod -l app=sandbox-tool -o name)
+k -n seccomp-lab exec $POD -- unshare -U true   # Operation not permitted
+k -n seccomp-lab exec $POD -- touch /tmp/x      # works
+```
+
+**Explanation:** A `Localhost` profile is a path below the kubelet seccomp
+directory (`/var/lib/kubelet/seccomp`) of the node that runs the Pod. So the
+file must exist on every node where the Pod can run. If it is missing, the Pod
+stays in `CreateContainerError`. The profile allows everything except
+`unshare` and `setns`, so the tool still works but cannot create new
+namespaces. `SCMP_ACT_ERRNO` returns an error to the process. A Pod
+template change starts a new Pod, because a seccomp profile cannot change in a
+running container.

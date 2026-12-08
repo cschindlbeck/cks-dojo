@@ -385,4 +385,83 @@ score_q6() {
 	echo "  Question 6 score: $score / 7"
 }
 
+score_q7() {
+	print_header "Question 7 | SSH Hardening (8 points)"
+	local score=0
+	local cfg
+	cfg=$(node_run "$WORKER_NODE" "sudo sshd -T" || true)
+
+	local root_ok="false" auth_ok="false" tries_ok="false"
+	grep -qx 'permitrootlogin no' <<<"$cfg" && root_ok="true"
+	check_criterion "sshd: PermitRootLogin no" "$root_ok" && ((score += 2))
+	grep -qx 'passwordauthentication no' <<<"$cfg" && grep -qx 'permitemptypasswords no' <<<"$cfg" && auth_ok="true"
+	check_criterion "sshd: PasswordAuthentication no and PermitEmptyPasswords no" "$auth_ok" && ((score += 2))
+	grep -qx 'maxauthtries 3' <<<"$cfg" && tries_ok="true"
+	check_criterion "sshd: MaxAuthTries 3" "$tries_ok" && ((score += 1))
+
+	local keys key_gone="false"
+	keys=$(node_run "$WORKER_NODE" "if sudo grep -q 'backdoor@' /root/.ssh/authorized_keys 2>/dev/null; then echo PRESENT; else echo ABSENT; fi" || true)
+	[ "$keys" = "ABSENT" ] && key_gone="true"
+	check_criterion "No backdoor@ key in /root/.ssh/authorized_keys" "$key_gone" && ((score += 2))
+
+	local alive="false" state
+	state=$(node_run "$WORKER_NODE" "systemctl is-active ssh" || true)
+	if [ "$state" = "active" ] && minikube ssh -p "$MINIKUBE_PROFILE" -n "$WORKER_NODE" -- true </dev/null >/dev/null 2>&1; then
+		alive="true"
+	fi
+	if check_criterion "ssh is active and minikube ssh to $WORKER_NODE works" "$alive" &&
+		{ [ "$root_ok" = "true" ] || [ "$auth_ok" = "true" ] || [ "$tries_ok" = "true" ]; }; then
+		((score += 1))
+	fi
+
+	Q7_SCORE=$score
+	echo "  Question 7 score: $score / 8"
+}
+
+# Succeeds if stdin is a seccomp profile with default allow and an errno action on unshare and setns.
+seccomp_profile_ok() {
+	jq -e '.defaultAction == "SCMP_ACT_ALLOW"
+		and (.syscalls // [] | . as $r | all("unshare", "setns"; . as $n | $r | any(.[]; .action == "SCMP_ACT_ERRNO" and (.names | index($n)) != null)))' >/dev/null 2>&1
+}
+
+score_q8() {
+	print_header "Question 8 | Write a seccomp Profile (7 points)"
+	local score=0
+	local file="$LOCAL_EXAM_DIR/8/no-unshare.json"
+	local path=/var/lib/kubelet/seccomp/profiles/no-unshare.json
+
+	local file_ok="false"
+	[ -s "$file" ] && tr -d '\r' <"$file" | seccomp_profile_ok && file_ok="true"
+	check_criterion "exam/course/8/no-unshare.json denies unshare and setns, default allow" "$file_ok" && ((score += 1))
+
+	local nodes_ok="true" n
+	for n in "$CP_NODE" "$WORKER_NODE"; do
+		node_run "$n" "sudo cat $path" | seccomp_profile_ok || nodes_ok="false"
+	done
+	check_criterion "Profile is installed on both nodes in /var/lib/kubelet/seccomp/profiles" "$nodes_ok" && ((score += 2))
+
+	local tmpl_ok="false"
+	"${KCTL[@]}" -n seccomp-lab get deployment sandbox-tool -o json 2>/dev/null |
+		jq -e '.spec.template.spec as $s | ($s.containers | length) > 0 and ($s.containers | all(
+			(.securityContext.seccompProfile // $s.securityContext.seccompProfile) as $p
+			| $p.type == "Localhost" and $p.localhostProfile == "profiles/no-unshare.json"))' >/dev/null 2>&1 && tmpl_ok="true"
+	check_criterion "sandbox-tool uses the Localhost profile profiles/no-unshare.json" "$tmpl_ok" && ((score += 1))
+
+	local pod denied="false" out
+	pod=$(running_pod seccomp-lab sandbox-tool)
+	out=""
+	[ -n "$pod" ] && out=$("${KCTL[@]}" -n seccomp-lab exec "$pod" -- sh -c 'unshare -U true >/dev/null 2>&1 && echo ALLOWED || echo DENIED' 2>/dev/null)
+	[ "$(probe_says DENIED "$out")" = "true" ] && denied="true"
+	check_criterion "unshare -U true fails in the running Pod" "$denied" && ((score += 2))
+
+	local works="false"
+	out=""
+	[ -n "$pod" ] && out=$("${KCTL[@]}" -n seccomp-lab exec "$pod" -- sh -c 'touch /tmp/x && echo TOUCH_OK' 2>/dev/null)
+	[ "$(probe_says TOUCH_OK "$out")" = "true" ] && works="true"
+	check_criterion "touch /tmp/x still works in the running Pod" "$works" && [ "$denied" = "true" ] && ((score += 1))
+
+	Q8_SCORE=$score
+	echo "  Question 8 score: $score / 7"
+}
+
 # === END SCORING FUNCTIONS ===

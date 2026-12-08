@@ -182,3 +182,61 @@ Change only the ClusterRole `platform-ops` so that `ops-bot`:
 Do not change the ClusterRoleBinding, and do not create new bindings.
 
 ---
+## Question 7 | SSH Hardening | 8 points
+
+|                     |                                              |
+| ------------------- | -------------------------------------------- |
+| **Points**          | 8                                            |
+| **CKS Domain**      | System Hardening                             |
+| **CKS Weight**      | 10%                                          |
+| **Namespace**       | -                                            |
+| **File to create**  | -                                            |
+
+### Task
+
+A review of the worker node `cks-dojo-m02`
+(`minikube ssh -p cks-dojo -n cks-dojo-m02`) found a weak SSH setup:
+
+- The effective sshd configuration must have `PermitRootLogin no`,
+  `PasswordAuthentication no`, `PermitEmptyPasswords no` and `MaxAuthTries 3`.
+- The file `/root/.ssh/authorized_keys` holds a key with the comment
+  `backdoor@203.0.113.66`. Remove this key. Keep any other key.
+- Apply the change to the running sshd.
+
+Hints: `sshd -T` prints the effective configuration. sshd uses the first value
+it reads for a keyword, and `/etc/ssh/sshd_config` includes
+`/etc/ssh/sshd_config.d/*.conf` near its top. Check the configuration with
+`sshd -t` before you reload. `minikube ssh` uses SSH too: do not lock yourself
+out. Keep an open session while you test.
+
+---
+
+## Question 8 | Write a seccomp Profile | 7 points
+
+|                     |                                              |
+| ------------------- | -------------------------------------------- |
+| **Points**          | 7                                            |
+| **CKS Domain**      | System Hardening                             |
+| **CKS Weight**      | 10%                                          |
+| **Namespace**       | `seccomp-lab`                                |
+| **Resources**       | Deployment `sandbox-tool`                    |
+| **File to create**  | `./exam/course/8/no-unshare.json`            |
+
+### Task
+
+The Deployment `sandbox-tool` in `seccomp-lab` runs untrusted tools with
+`seccompProfile: Unconfined`. A container could use `unshare` and `setns` to
+create new namespaces. Block them:
+
+1. Write a seccomp profile to `./exam/course/8/no-unshare.json`. The default
+   action allows all syscalls. The syscalls `unshare` and `setns` return an
+   error.
+2. Install the profile on both nodes (`cks-dojo` and `cks-dojo-m02`) as
+   `/var/lib/kubelet/seccomp/profiles/no-unshare.json`.
+3. Change `sandbox-tool` to use the profile as `Localhost` profile.
+
+In the new Pod, `unshare -U true` must fail and normal commands such as
+`touch /tmp/x` must still work.
+
+---
+
