@@ -88,22 +88,24 @@ score_q1() {
 	print_header "Question 1 | Tenant Isolation with NetworkPolicies (9 points)"
 	local score=0
 	local reach='&& echo REACHED || echo BLOCKED'
-	local out
+	local out api_ip web_ip
 	local denied=false
+	api_ip=$("${KCTL[@]}" -n tenant-a get svc api-svc -o jsonpath='{.spec.clusterIP}' 2>/dev/null)
+	web_ip=$("${KCTL[@]}" -n tenant-b get svc web-svc -o jsonpath='{.spec.clusterIP}' 2>/dev/null)
 
-	out=$(run_probe tenant-b q1-probe-b "app=q1-probe" "wget -q -T 4 -O /dev/null http://api-svc.tenant-a $reach")
+	out=$(run_probe tenant-b q1-probe-b "app=q1-probe" "wget -q -T 4 -O /dev/null http://$api_ip $reach")
 	if check_criterion "A Pod in tenant-b cannot reach api-svc.tenant-a" "$(probe_says BLOCKED "$out")"; then
 		((score += 2))
 		denied=true
 	fi
 
-	out=$(run_probe observability q1-probe-obs "app=q1-probe" "wget -q -T 4 -O /dev/null http://api-svc.tenant-a $reach")
+	out=$(run_probe observability q1-probe-obs "app=q1-probe" "wget -q -T 4 -O /dev/null http://$api_ip $reach")
 	if check_criterion "A Pod in observability without app=prometheus cannot reach api-svc.tenant-a" "$(probe_says BLOCKED "$out")"; then
 		((score += 1))
 		denied=true
 	fi
 
-	out=$(run_probe tenant-a q1-probe-a "app=q1-probe" "wget -q -T 4 -O /dev/null http://web-svc.tenant-b $reach")
+	out=$(run_probe tenant-a q1-probe-a "app=q1-probe" "wget -q -T 4 -O /dev/null http://$web_ip $reach")
 	if check_criterion "A Pod in tenant-a cannot reach web-svc.tenant-b" "$(probe_says BLOCKED "$out")"; then
 		((score += 1))
 		denied=true

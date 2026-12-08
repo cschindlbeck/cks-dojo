@@ -106,19 +106,17 @@ both Pods to be `Ready` before you continue.
 ```bash
 k -n api-lab create token inventory --duration=1h > ./exam/course/3/token
 
-k config view --raw --minify -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' | base64 -d > ./exam/course/3/ca.crt
+k config view --raw --minify --flatten -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' | base64 -d > ./exam/course/3/ca.crt
 
 SERVER=$(k config view --minify -o jsonpath='{.clusters[0].cluster.server}')
 echo "curl -s --cacert ./exam/course/3/ca.crt -H \"Authorization: Bearer \$(cat ./exam/course/3/token)\" $SERVER/api/v1/namespaces/api-lab/pods" > ./exam/course/3/curl.sh
 bash ./exam/course/3/curl.sh > ./exam/course/3/pods.json
 ```
 
-If your kubeconfig refers to the CA by file name (`certificate-authority:`),
-copy that file instead.
-
 **Explanation:** `kubectl create token` asks the TokenRequest API for a bound
-token. `--duration=1h` sets `exp - iat` to 3600 seconds. The kubeconfig holds
-the CA certificate and the server URL. With `--cacert`, `curl` checks the
+token. `--duration=1h` sets `exp - iat` to 3600 seconds. `--flatten` turns a
+CA file reference (`certificate-authority:`) into embedded data. The kubeconfig
+holds the CA certificate and the server URL. With `--cacert`, `curl` checks the
 server certificate against the cluster CA, so `-k` is not needed. The token
 goes into the `Authorization: Bearer` header. The Role of `inventory` allows
 `get` and `list` on Pods in `api-lab`, so the call returns a `PodList`.
