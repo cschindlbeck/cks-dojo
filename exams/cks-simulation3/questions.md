@@ -240,3 +240,118 @@ In the new Pod, `unshare -U true` must fail and normal commands such as
 
 ---
 
+
+## Question 9 | Limit Resources with ResourceQuota and LimitRange | 7 points
+
+|                     |                                              |
+| ------------------- | -------------------------------------------- |
+| **Points**          | 7                                            |
+| **CKS Domain**      | Minimize Microservice Vulnerabilities        |
+| **CKS Weight**      | 20%                                          |
+| **Namespace**       | `tenant-quota`                               |
+| **Resources**       | ResourceQuota, LimitRange, Deployment `worker` |
+| **File to create**  | -                                            |
+
+### Task
+
+The namespace `tenant-quota` has no limits. The Deployment `worker` runs 3
+replicas without resource requests or limits. Add these objects:
+
+1. ResourceQuota `tenant-quota` with these hard limits: `pods` 10,
+   `requests.cpu` 2, `requests.memory` 2Gi, `limits.cpu` 4, `limits.memory`
+   4Gi, `services.nodeports` 0.
+2. LimitRange `tenant-defaults` for containers: default limit `cpu` 500m and
+   `memory` 256Mi, default request `cpu` 100m and `memory` 128Mi, maximum
+   `cpu` 1 and `memory` 1Gi.
+
+A Pod without resources must get the defaults. A Pod that asks for 2 CPU and
+a Service of type `NodePort` must be rejected. `worker` must have 3 available
+replicas at the end.
+
+---
+
+## Question 10 | Move Credentials out of a ConfigMap | 8 points
+
+|                     |                                              |
+| ------------------- | -------------------------------------------- |
+| **Points**          | 8                                            |
+| **CKS Domain**      | Minimize Microservice Vulnerabilities        |
+| **CKS Weight**      | 20%                                          |
+| **Namespace**       | `config-lab`                                 |
+| **Resources**       | ConfigMap `app-config`, Deployment `billing` |
+| **File to create**  | -                                            |
+
+### Task
+
+The ConfigMap `app-config` in `config-lab` holds `LOG_LEVEL`, `DB_HOST` and
+`DB_PASSWORD`. The Deployment `billing` loads all keys as environment
+variables with `envFrom`. A password in a ConfigMap is not acceptable.
+
+1. Create the Secret `billing-db` with the key `password`. Use the value of
+   `DB_PASSWORD` from the ConfigMap.
+2. Remove `DB_PASSWORD` from the ConfigMap. Keep the other keys.
+3. Mount the Secret into `billing` read-only at `/etc/billing/db`. The file
+   mode must be `0400`.
+4. `LOG_LEVEL` and `DB_HOST` stay environment variables. `DB_PASSWORD` must no
+   longer be an environment variable.
+
+The new Pod must run, and the password must not show in its environment.
+
+---
+
+## Question 11 | Pod-to-Pod Encryption with WireGuard | 8 points
+
+|                     |                                              |
+| ------------------- | -------------------------------------------- |
+| **Points**          | 8                                            |
+| **CKS Domain**      | Minimize Microservice Vulnerabilities        |
+| **CKS Weight**      | 20%                                          |
+| **Namespace**       | `crypto-lab`                                 |
+| **Resources**       | FelixConfiguration `default`                 |
+| **File to create**  | `./exam/course/11/m02-pubkey.txt`            |
+
+### Task
+
+The cluster uses Calico. Traffic between Pods on different nodes is not
+encrypted. In `crypto-lab`, the Deployment `server` (Service `server-svc`)
+runs on `cks-dojo-m02` and the Deployment `client` runs on `cks-dojo`.
+
+1. Turn on WireGuard encryption in Calico. Set the field `wireguardEnabled` to
+   `true` in the FelixConfiguration `default` (`felixconfiguration.crd.projectcalico.org`).
+2. Check that both nodes got a WireGuard public key. Calico stores it in the
+   node annotation `projectcalico.org/WireguardPublicKey`.
+3. Write the public key of `cks-dojo-m02` to `./exam/course/11/m02-pubkey.txt`.
+
+`client` must still reach `server-svc`. The traffic must go through the
+interface `wireguard.cali` of the node. It can take up to a minute until
+WireGuard is up.
+
+---
+
+## Question 12 | Shared Volume with fsGroup | 8 points
+
+|                     |                                              |
+| ------------------- | -------------------------------------------- |
+| **Points**          | 8                                            |
+| **CKS Domain**      | Minimize Microservice Vulnerabilities        |
+| **CKS Weight**      | 20%                                          |
+| **Namespace**       | `share-lab`                                  |
+| **Resources**       | Deployment `report-gen`                      |
+| **File to create**  | `./exam/course/12/id.txt`                    |
+
+### Task
+
+The Deployment `report-gen` in `share-lab` has two containers. `writer`
+writes `/data/report.txt` every 10 seconds. `reader` prints it. Both share an
+`emptyDir` volume and run as root. Harden the Pod template:
+
+- Pod level: `runAsUser: 2000`, `runAsGroup: 3000`, `fsGroup: 4000`,
+  `runAsNonRoot: true`.
+- Both containers: `allowPrivilegeEscalation: false`, drop all capabilities,
+  `readOnlyRootFilesystem: true`.
+
+`writer` must still write `/data/report.txt`, and the file must belong to
+group 4000. Save the output of `id` from inside the `writer` container to
+`./exam/course/12/id.txt`.
+
+---

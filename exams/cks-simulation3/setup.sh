@@ -182,6 +182,35 @@ done
 restore_seed "$SEED/q08-seccomp-lab.yaml"
 WAIT_DEPLOYS+=(seccomp-lab/sandbox-tool)
 
+# --- Question 9: tenant-quota without quota and limit range ---
+"${KCTL[@]}" -n tenant-quota delete resourcequotas,limitranges --all --ignore-not-found
+restore_seed "$SEED/q09-tenant-quota.yaml"
+WAIT_DEPLOYS+=(tenant-quota/worker)
+
+# --- Question 10: DB password in a ConfigMap, no Secret ---
+"${KCTL[@]}" -n config-lab delete secret billing-db --ignore-not-found
+restore_seed "$SEED/q10-config-lab.yaml"
+WAIT_DEPLOYS+=(config-lab/billing)
+
+# --- Question 11: WireGuard off, server and client on different nodes ---
+"${KCTL[@]}" patch felixconfiguration.crd.projectcalico.org default --type=json \
+	-p '[{"op":"remove","path":"/spec/wireguardEnabled"}]' >/dev/null 2>&1 || true
+for _ in $(seq 1 60); do
+	keys=$("${KCTL[@]}" get nodes -o json | jq '[.items[].metadata.annotations["projectcalico.org/WireguardPublicKey"] // empty] | length')
+	[ "$keys" = "0" ] && break
+	sleep 2
+done
+[ "$keys" = "0" ] || {
+	echo "Error: WireGuard public keys are still on the nodes after 120 s" >&2
+	exit 1
+}
+restore_seed "$SEED/q11-crypto-lab.yaml"
+WAIT_DEPLOYS+=(crypto-lab/server crypto-lab/client)
+
+# --- Question 12: report-gen runs as root ---
+restore_seed "$SEED/q12-share-lab.yaml"
+WAIT_DEPLOYS+=(share-lab/report-gen)
+
 # === END QUESTION SEED RESOURCES ===
 
 # Wait for the seeded workloads, so the exam starts with running Pods.

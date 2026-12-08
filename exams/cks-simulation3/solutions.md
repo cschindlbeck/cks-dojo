@@ -352,3 +352,194 @@ stays in `CreateContainerError`. The profile allows everything except
 namespaces. `SCMP_ACT_ERRNO` returns an error to the process. A Pod
 template change starts a new Pod, because a seccomp profile cannot change in a
 running container.
+
+## Question 9 | Limit Resources with ResourceQuota and LimitRange
+
+**Solution:**
+
+```bash
+k -n tenant-quota apply -f - <<'YAML'
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: tenant-quota
+spec:
+  hard:
+    pods: "10"
+    requests.cpu: "2"
+    requests.memory: 2Gi
+    limits.cpu: "4"
+    limits.memory: 4Gi
+    services.nodeports: "0"
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: tenant-defaults
+spec:
+  limits:
+    - type: Container
+      default:
+        cpu: 500m
+        memory: 256Mi
+      defaultRequest:
+        cpu: 100m
+        memory: 128Mi
+      max:
+        cpu: "1"
+        memory: 1Gi
+YAML
+
+k -n tenant-quota rollout restart deployment worker
+k -n tenant-quota rollout status deployment worker
+```
+
+Check it:
+
+```bash
+k -n tenant-quota describe resourcequota tenant-quota
+k -n tenant-quota get pod -l app=worker -o jsonpath='{.items[0].spec.containers[0].resources}'
+k -n tenant-quota create service nodeport np --tcp=80:80   # forbidden
+```
+
+**Explanation:** A ResourceQuota that limits `requests` and `limits` makes
+every new Pod declare them, or the API server rejects it. The LimitRange fills
+in the defaults for containers without resources, so `worker` can still start.
+The LimitRange only changes new Pods, so the existing `worker` Pods keep
+running without resources until `rollout restart` replaces them. The `max` of
+the LimitRange rejects a Pod that asks for 2 CPU. `services.nodeports: "0"`
+rejects NodePort Services. With 3 replicas at 100m and 128Mi, `worker` fits
+the quota.
+
+---
+
+## Question 10 | Move Credentials out of a ConfigMap
+
+**Solution:**
+
+```bash
+k -n config-lab create secret generic billing-db --from-literal=password='Bl11ing-Db-2026!'
+k -n config-lab patch configmap app-config --type=json -p '[{"op":"remove","path":"/data/DB_PASSWORD"}]'
+k -n config-lab edit deployment billing
+```
+
+```yaml
+    spec:
+      containers:
+        - name: billing
+          volumeMounts:
+            - name: db
+              mountPath: /etc/billing/db
+              readOnly: true
+      volumes:
+        - name: db
+          secret:
+            secretName: billing-db
+            defaultMode: 0400
+```
+
+Check it:
+
+```bash
+k -n config-lab rollout status deployment billing
+POD=$(k -n config-lab get pod -l app=billing -o name)
+k -n config-lab exec $POD -- cat /etc/billing/db/password
+k -n config-lab exec $POD -- stat -L -c %a /etc/billing/db/password
+k -n config-lab exec $POD -- env | grep -E 'LOG_LEVEL|DB_'
+```
+
+**Explanation:** The `envFrom` stays: it still loads `LOG_LEVEL` and `DB_HOST`.
+The password is gone from the ConfigMap, so it is gone from the environment
+after the Pod restarts. Environment variables show up in `kubectl describe`,
+in `/proc/<pid>/environ` and in crash dumps. A mounted Secret file can have a
+restrictive mode. `defaultMode: 0400` in YAML is the octal number 256 in the
+API. The file in the mount is a symlink into a hidden directory, so check it
+with `stat -L`. The Pod template change starts a new Pod. Without it, the old
+Pod would keep `DB_PASSWORD` in its environment.
+
+---
+
+## Question 11 | Pod-to-Pod Encryption with WireGuard
+
+**Solution:**
+
+```bash
+k patch felixconfiguration.crd.projectcalico.org default --type=merge -p '{"spec":{"wireguardEnabled":true}}'
+
+# wait until both nodes have the key
+k get nodes -o custom-columns='NAME:.metadata.name,KEY:.metadata.annotations.projectcalico\.org/WireguardPublicKey'
+
+mkdir -p exam/course/11
+k get node cks-dojo-m02 -o jsonpath='{.metadata.annotations.projectcalico\.org/WireguardPublicKey}' > exam/course/11/m02-pubkey.txt
+```
+
+Check it:
+
+```bash
+minikube ssh -p cks-dojo -n cks-dojo -- ip link show wireguard.cali
+minikube ssh -p cks-dojo -n cks-dojo -- sudo wg show
+k -n crypto-lab exec deploy/client -- wget -q -O- http://server-svc | head -3
+minikube ssh -p cks-dojo -n cks-dojo -- cat /sys/class/net/wireguard.cali/statistics/tx_bytes
+```
+
+**Explanation:** Calico (Felix) reads `wireguardEnabled` from the
+FelixConfiguration `default`. It creates the interface `wireguard.cali` on each
+node, generates a key pair, and publishes the public key in a node annotation.
+Then Calico routes the traffic between Pods on different nodes through
+WireGuard, so it is encrypted and authenticated between the nodes. Traffic
+between Pods on the same node stays local. The `tx_bytes` counter of
+`wireguard.cali` grows when the node sends Pod traffic: this shows that the
+traffic really uses the tunnel and not the plain node network.
+
+---
+
+## Question 12 | Shared Volume with fsGroup
+
+**Solution:**
+
+```bash
+k -n share-lab edit deployment report-gen
+```
+
+```yaml
+    spec:
+      securityContext:
+        runAsUser: 2000
+        runAsGroup: 3000
+        fsGroup: 4000
+        runAsNonRoot: true
+      containers:
+        - name: writer
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            readOnlyRootFilesystem: true
+        - name: reader
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            readOnlyRootFilesystem: true
+```
+
+Keep the existing `command`, `volumeMounts` and `volumes` of both containers.
+Then:
+
+```bash
+k -n share-lab rollout status deployment report-gen
+mkdir -p exam/course/12
+k -n share-lab exec deploy/report-gen -c writer -- id > exam/course/12/id.txt
+k -n share-lab exec deploy/report-gen -c writer -- ls -ln /data
+```
+
+**Explanation:** `runAsUser`, `runAsGroup` and `runAsNonRoot` set the process
+identity. `fsGroup: 4000` makes the kubelet give the `emptyDir` to group 4000
+with the setgid bit, and adds 4000 to the supplementary groups of every
+container. New files in the volume get group 4000, so `writer` and `reader`
+can share them even with different primary groups. The root filesystem is
+read-only, but `/data` is a separate mounted volume and stays writable.
+Dropping `ALL` capabilities and disabling privilege escalation removes the
+other ways to gain rights.
+
+---

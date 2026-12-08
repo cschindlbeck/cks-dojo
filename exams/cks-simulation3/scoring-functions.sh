@@ -464,4 +464,169 @@ score_q8() {
 	echo "  Question 8 score: $score / 7"
 }
 
+score_q9() {
+	print_header "Question 9 | Limit Resources with ResourceQuota and LimitRange (7 points)"
+	local score=0
+	local ns="tenant-quota"
+
+	local quota="false"
+	"${KCTL[@]}" -n "$ns" get resourcequota tenant-quota -o json 2>/dev/null |
+		jq -e '.spec.hard as $h
+			| ($h.pods == "10")
+			and ($h["requests.cpu"] == "2" or $h["requests.cpu"] == "2000m")
+			and ($h["requests.memory"] == "2Gi" or $h["requests.memory"] == "2048Mi")
+			and ($h["limits.cpu"] == "4" or $h["limits.cpu"] == "4000m")
+			and ($h["limits.memory"] == "4Gi" or $h["limits.memory"] == "4096Mi")
+			and ($h["services.nodeports"] == "0")' >/dev/null 2>&1 && quota="true"
+	check_criterion "ResourceQuota tenant-quota has the required hard limits" "$quota" && ((score += 2))
+
+	local lr="false"
+	"${KCTL[@]}" -n "$ns" get limitrange tenant-defaults -o json 2>/dev/null |
+		jq -e '[.spec.limits[] | select(.type == "Container")] | length == 1 and (.[0] as $c
+			| ($c.default.cpu == "500m" and $c.default.memory == "256Mi")
+			and ($c.defaultRequest.cpu == "100m" and $c.defaultRequest.memory == "128Mi")
+			and ($c.max.cpu == "1" or $c.max.cpu == "1000m")
+			and ($c.max.memory == "1Gi" or $c.max.memory == "1024Mi"))' >/dev/null 2>&1 && lr="true"
+	check_criterion "LimitRange tenant-defaults has the required Container values" "$lr" && ((score += 1))
+
+	q9_pod_yaml() {
+		printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: q9-probe}\nspec:\n  containers: [{name: app, image: "busybox:1.36", command: ["sleep", "60"]%s}]\n' "$1"
+	}
+	local defaults="false" big_denied="false" out
+	out=$(q9_pod_yaml "" | "${KCTL[@]}" -n "$ns" create --dry-run=server -o json -f - 2>/dev/null)
+	jq -e '.spec.containers[0].resources as $r
+		| $r.limits.cpu == "500m" and $r.limits.memory == "256Mi"
+		and $r.requests.cpu == "100m" and $r.requests.memory == "128Mi"' <<<"$out" >/dev/null 2>&1 && defaults="true"
+	out=$(q9_pod_yaml ', resources: {requests: {cpu: "2"}, limits: {cpu: "2"}}' | "${KCTL[@]}" -n "$ns" create --dry-run=server -f - 2>&1)
+	grep -qiE 'maximum cpu|exceeded quota|forbidden' <<<"$out" && ! grep -q 'created' <<<"$out" && big_denied="true"
+	check_criterion "A Pod without resources gets the defaults and a 2-CPU Pod is denied" \
+		"$([ "$defaults" = "true" ] && [ "$big_denied" = "true" ] && echo true || echo false)" && ((score += 1))
+
+	local np="false"
+	out=$(printf 'apiVersion: v1\nkind: Service\nmetadata: {name: q9-probe}\nspec:\n  type: NodePort\n  selector: {app: worker}\n  ports: [{port: 80}]\n' |
+		"${KCTL[@]}" -n "$ns" create --dry-run=server -f - 2>&1)
+	grep -qiE 'exceeded quota|forbidden' <<<"$out" && ! grep -q 'created' <<<"$out" && np="true"
+	check_criterion "A NodePort Service is denied" "$np" && [ "$quota" = "true" ] && ((score += 1))
+
+	local avail="false"
+	"${KCTL[@]}" -n "$ns" get deployment worker -o json 2>/dev/null |
+		jq -e '.spec.replicas == 3 and .status.availableReplicas == 3' >/dev/null 2>&1 && avail="true"
+	check_criterion "worker has 3 available replicas" "$avail" && [ "$quota" = "true" ] && ((score += 2))
+
+	Q9_SCORE=$score
+	echo "  Question 9 score: $score / 7"
+}
+
+score_q10() {
+	print_header "Question 10 | Move Credentials out of a ConfigMap (8 points)"
+	local score=0
+	local ns="config-lab" pw="Bl11ing-Db-2026!"
+
+	local sec="false"
+	[ "$("${KCTL[@]}" -n "$ns" get secret billing-db -o jsonpath='{.data.password}' 2>/dev/null | base64 -d 2>/dev/null)" = "$pw" ] && sec="true"
+	check_criterion "Secret billing-db has the key password with the old value" "$sec" && ((score += 2))
+
+	local cm="false"
+	"${KCTL[@]}" -n "$ns" get configmap app-config -o json 2>/dev/null |
+		jq -e '.data | has("LOG_LEVEL") and has("DB_HOST") and (has("DB_PASSWORD") | not)' >/dev/null 2>&1 && cm="true"
+	check_criterion "ConfigMap app-config keeps LOG_LEVEL and DB_HOST and has no DB_PASSWORD" "$cm" && ((score += 1))
+
+	local mount="false"
+	"${KCTL[@]}" -n "$ns" get deployment billing -o json 2>/dev/null |
+		jq -e '.spec.template.spec as $s
+			| [$s.volumes[]? | select(.secret.secretName == "billing-db" and .secret.defaultMode == 256) | .name] as $v
+			| any($s.containers[].volumeMounts[]?; .mountPath == "/etc/billing/db" and .readOnly == true and ([.name] | inside($v)))' >/dev/null 2>&1 && mount="true"
+	check_criterion "Secret billing-db is mounted read-only at /etc/billing/db with mode 0400" "$mount" && ((score += 2))
+
+	local pod file_ok="false" env_ok="false" out
+	pod=$(running_pod "$ns" billing)
+	if [ -n "$pod" ]; then
+		out=$("${KCTL[@]}" -n "$ns" exec "$pod" -- sh -c 'cat /etc/billing/db/password; echo; stat -L -c %a /etc/billing/db/password' 2>/dev/null)
+		[ "$(sed -n 1p <<<"$out")" = "$pw" ] && [ "$(sed -n 2p <<<"$out")" = "400" ] && file_ok="true"
+		out=$("${KCTL[@]}" -n "$ns" exec "$pod" -- env 2>/dev/null)
+		grep -q '^LOG_LEVEL=' <<<"$out" && grep -q '^DB_HOST=' <<<"$out" && ! grep -q '^DB_PASSWORD=' <<<"$out" && env_ok="true"
+	fi
+	check_criterion "In the Pod /etc/billing/db/password has the value and mode 400" "$file_ok" && ((score += 2))
+	check_criterion "In the Pod LOG_LEVEL and DB_HOST are set and DB_PASSWORD is not" "$env_ok" && ((score += 1))
+
+	Q10_SCORE=$score
+	echo "  Question 10 score: $score / 8"
+}
+
+score_q11() {
+	print_header "Question 11 | Pod-to-Pod Encryption with WireGuard (8 points)"
+	local score=0
+	local ns="crypto-lab" key_ann='projectcalico.org/WireguardPublicKey'
+
+	local enabled="false"
+	[ "$("${KCTL[@]}" get felixconfiguration.crd.projectcalico.org default -o jsonpath='{.spec.wireguardEnabled}' 2>/dev/null)" = "true" ] && enabled="true"
+	check_criterion "FelixConfiguration default has wireguardEnabled: true" "$enabled" && ((score += 2))
+
+	local nodes_json keys_ok="false" m02_key
+	nodes_json=$("${KCTL[@]}" get nodes -o json 2>/dev/null)
+	jq -e --arg a "$key_ann" '(.items | length) == 2 and all(.items[]; (.metadata.annotations[$a] // "") != "")' <<<"$nodes_json" >/dev/null 2>&1 && keys_ok="true"
+	check_criterion "Both nodes have a WireGuard public key" "$keys_ok" && ((score += 2))
+
+	local file_ok="false"
+	m02_key=$(jq -r --arg a "$key_ann" --arg n "$WORKER_NODE" '.items[] | select(.metadata.name == $n) | .metadata.annotations[$a] // ""' <<<"$nodes_json" 2>/dev/null)
+	[ -n "$m02_key" ] && [ "$(read_word "$LOCAL_EXAM_DIR/11/m02-pubkey.txt")" = "$m02_key" ] && file_ok="true"
+	check_criterion "m02-pubkey.txt holds the public key of $WORKER_NODE" "$file_ok" && ((score += 1))
+
+	local pod reach="false" grew="false" before="" after="" out i
+	local tx=/sys/class/net/wireguard.cali/statistics/tx_bytes
+	pod=$(running_pod "$ns" client)
+	if [ -n "$pod" ]; then
+		before=$(node_run "$CP_NODE" "cat $tx 2>/dev/null")
+		out=$("${KCTL[@]}" -n "$ns" exec "$pod" -- sh -c 'ok=0; for i in $(seq 1 30); do wget -q -T 5 -O /dev/null http://server-svc && ok=$((ok+1)); done; echo REACHED_$ok' 2>/dev/null)
+		after=$(node_run "$CP_NODE" "cat $tx 2>/dev/null")
+		grep -q 'REACHED_30' <<<"$out" && reach="true"
+		i=0
+		[[ "$before" =~ ^[0-9]+$ ]] && [[ "$after" =~ ^[0-9]+$ ]] && i=$((after - before))
+		[ "$i" -ge 5000 ] && grew="true"
+	fi
+	check_criterion "client reaches server-svc" "$reach" && [ "$enabled" = "true" ] && ((score += 1))
+	check_criterion "tx_bytes of wireguard.cali on $CP_NODE grows during the requests" "$grew" && ((score += 2))
+
+	Q11_SCORE=$score
+	echo "  Question 11 score: $score / 8"
+}
+
+score_q12() {
+	print_header "Question 12 | Shared Volume with fsGroup (8 points)"
+	local score=0
+	local ns="share-lab"
+	local dep
+	dep=$("${KCTL[@]}" -n "$ns" get deployment report-gen -o json 2>/dev/null)
+
+	local pod_ok="false" ctr_ok="false"
+	jq -e '.spec.template.spec.securityContext as $c
+		| $c.runAsUser == 2000 and $c.runAsGroup == 3000 and $c.fsGroup == 4000 and $c.runAsNonRoot == true' <<<"$dep" >/dev/null 2>&1 && pod_ok="true"
+	check_criterion "Pod securityContext has runAsUser 2000, runAsGroup 3000, fsGroup 4000, runAsNonRoot" "$pod_ok" && ((score += 2))
+	jq -e '(.spec.template.spec.containers | length) == 2 and all(.spec.template.spec.containers[];
+		.securityContext.allowPrivilegeEscalation == false
+		and (.securityContext.capabilities.drop // [] | index("ALL")) != null
+		and .securityContext.readOnlyRootFilesystem == true)' <<<"$dep" >/dev/null 2>&1 && ctr_ok="true"
+	check_criterion "Both containers: no privilege escalation, drop ALL, read-only root filesystem" "$ctr_ok" && ((score += 2))
+
+	local pod id_ok="false" file_ok="false" out
+	pod=$(running_pod "$ns" report-gen)
+	if [ -n "$pod" ]; then
+		out=$("${KCTL[@]}" -n "$ns" exec "$pod" -c writer -- id 2>/dev/null)
+		grep -q 'uid=2000' <<<"$out" && grep -q 'gid=3000' <<<"$out" && grep -Eq 'groups=.*(^|[=,])4000([(,]|$)' <<<"$out" && id_ok="true"
+		out=$("${KCTL[@]}" -n "$ns" exec "$pod" -c writer -- sh -c 'echo "$(stat -c "%g %Y" /data/report.txt) $(date +%s)"' 2>/dev/null)
+		read -r g m n <<<"$out"
+		[[ "$m" =~ ^[0-9]+$ ]] && [[ "$n" =~ ^[0-9]+$ ]] && [ "$g" = "4000" ] && [ $((n - m)) -le 60 ] && file_ok="true"
+	fi
+	check_criterion "id in writer shows uid 2000, gid 3000 and group 4000" "$id_ok" && ((score += 2))
+	check_criterion "/data/report.txt has group 4000 and changed in the last 60 seconds" "$file_ok" && ((score += 1))
+
+	local saved="false" txt
+	txt=$({ tr -d '\r' <"$LOCAL_EXAM_DIR/12/id.txt"; } 2>/dev/null)
+	grep -q 'uid=2000' <<<"$txt" && grep -q 'gid=3000' <<<"$txt" && saved="true"
+	check_criterion "id.txt contains uid=2000 and gid=3000" "$saved" && ((score += 1))
+
+	Q12_SCORE=$score
+	echo "  Question 12 score: $score / 8"
+}
+
 # === END SCORING FUNCTIONS ===
