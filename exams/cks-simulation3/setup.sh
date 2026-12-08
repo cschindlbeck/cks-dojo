@@ -1,6 +1,4 @@
 #!/bin/bash
-# SEED, CP_NODE and WORKER_NODE are used by the question blocks added later.
-# shellcheck disable=SC2034
 set -euo pipefail
 
 EXAM_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -12,6 +10,7 @@ KCTL=(kubectl --context "$MINIKUBE_PROFILE")
 SEED="$EXAM_DIR/manifests/setup"
 COURSE="$REPO_ROOT/exam/course"
 CP_NODE="$MINIKUBE_PROFILE"
+# shellcheck disable=SC2034 # used by later question blocks
 WORKER_NODE="${MINIKUBE_PROFILE}-m02"
 
 # Puts the objects of a seed manifest back to exactly this content, one
@@ -39,10 +38,10 @@ restore_seed() {
 # docker, the snippet runs through docker exec instead.
 node_run() {
 	local node="$1" snippet="$2"
-	if minikube ssh -p "$MINIKUBE_PROFILE" -n "$node" -- true >/dev/null 2>&1; then
-		minikube ssh -p "$MINIKUBE_PROFILE" -n "$node" -- "$snippet" | tr -d '\r'
+	if minikube ssh -p "$MINIKUBE_PROFILE" -n "$node" -- true </dev/null >/dev/null 2>&1; then
+		minikube ssh -p "$MINIKUBE_PROFILE" -n "$node" -- "$snippet" </dev/null | tr -d '\r'
 	elif [ "$(minikube profile list -o json 2>/dev/null | jq -r --arg p "$MINIKUBE_PROFILE" '.valid[] | select(.Name==$p) | .Config.Driver')" = "docker" ]; then
-		docker exec "$node" bash -c "$snippet" | tr -d '\r'
+		docker exec "$node" bash -c "$snippet" </dev/null | tr -d '\r'
 	else
 		echo "Error: cannot reach node $node. Run ./cks-dojo.sh 3 recreate" >&2
 		return 1
@@ -88,6 +87,51 @@ done
 WAIT_DEPLOYS=()
 
 # === QUESTION SEED RESOURCES (one block per question, appended below) ===
+
+# --- Question 1: tenant workloads without NetworkPolicies ---
+restore_seed "$SEED/q01-tenants.yaml"
+"${KCTL[@]}" -n tenant-a delete networkpolicy --all --ignore-not-found
+WAIT_DEPLOYS+=(tenant-a/api tenant-b/web observability/prometheus)
+
+# --- Question 2: static Pod manifests without --profiling, no old kube-bench Job ---
+"${KCTL[@]}" -n default delete job kube-bench --ignore-not-found
+# shellcheck disable=SC2016 # the snippet runs on the node
+node_run "$CP_NODE" '
+set -e
+dir=/etc/kubernetes/cks-dojo-orig
+sudo mkdir -p "$dir"
+for c in kube-controller-manager kube-scheduler; do
+	m=/etc/kubernetes/manifests/$c.yaml
+	if [ ! -f "$dir/$c.yaml" ]; then
+		if sudo grep -q -- --profiling "$m"; then
+			echo "Error: $m already has --profiling, no clean backup possible" >&2
+			exit 1
+		fi
+		sudo cp -p "$m" "$dir/$c.yaml"
+	fi
+	if ! sudo cmp -s "$m" "$dir/$c.yaml"; then
+		sudo cp -p "$dir/$c.yaml" "$m"
+		echo "restored $c"
+	fi
+done'
+for c in kube-controller-manager kube-scheduler; do
+	for _ in $(seq 1 60); do
+		"${KCTL[@]}" -n kube-system get pod "$c-$CP_NODE" -o json 2>/dev/null |
+			jq -e '(.status.conditions // [] | any(.type == "Ready" and .status == "True"))
+				and ([.spec.containers[0].command[] | select(startswith("--profiling"))] | length == 0)' >/dev/null 2>&1 && break
+		sleep 3
+	done
+	"${KCTL[@]}" -n kube-system get pod "$c-$CP_NODE" -o json |
+		jq -e '.status.conditions | any(.type == "Ready" and .status == "True")' >/dev/null ||
+		{
+			echo "Error: $c is not Ready" >&2
+			exit 1
+		}
+done
+
+# --- Question 3: api-lab ServiceAccount, Role and workload ---
+restore_seed "$SEED/q03-api-lab.yaml"
+WAIT_DEPLOYS+=(api-lab/inventory-app)
 
 # === END QUESTION SEED RESOURCES ===
 
