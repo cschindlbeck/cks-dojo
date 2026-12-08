@@ -377,8 +377,16 @@ with `kubesec` and make it safe.
 2. Save the JSON report of the final scan to `./exam/course/13/kubesec.json`.
 3. Create the Pod in the namespace `kubesec-lab`.
 
+The container in the live Pod must meet all of these:
+
+- Not privileged, and the Pod does not use the host PID namespace.
+- Runs as non-root (`runAsNonRoot: true`) with a UID above 10000.
+- Read-only root filesystem.
+- Drops all capabilities (`ALL`).
+- CPU and memory requests and limits.
+- A seccomp profile (`RuntimeDefault` or `Localhost`).
+
 Keep the image and the command of the container. The Pod must be Running.
-Run the container as a user with a UID above 10000.
 
 ---
 
