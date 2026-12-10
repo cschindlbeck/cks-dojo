@@ -394,41 +394,29 @@ func TestShutdownKillsShells(t *testing.T) {
 func TestAttachIsAtomic(t *testing.T) {
 	// Many attaches during heavy output: replay plus live must form one
 	// unbroken stream, so the counter lines must be in order with no gap.
+	// A client that falls 256 chunks behind is dropped by design. On a slow
+	// machine this happens often, so a reader attaches again, like the browser.
 	m := newTestManager(t, testSpec(t), allow)
-	_, first := attach(t, m, 1)
+	replay, live, detach, err := m.Attach(1)
+	if err != nil {
+		t.Fatal(err)
+	}
 	write(t, m, 1, "i=0; while [ $i -lt 3000 ]; do echo \"n=$i\"; i=$((i+1)); done; echo fin-$((9*9))\n")
 
 	var wg sync.WaitGroup
-	errs := make(chan error, 20)
+	errs := make(chan error, 21)
+	wg.Go(func() {
+		if err := followToEnd(m, 1, "fin-81", replay, live, detach); err != nil {
+			errs <- fmt.Errorf("first attach: %w", err)
+		}
+	})
 	for range 20 {
 		wg.Go(func() {
-			replay, live, detach, err := m.Attach(1)
-			if err != nil {
-				errs <- err
-				return
-			}
-			defer detach()
-			out := append([]byte(nil), replay...)
-			deadline := time.After(waitLimit)
-			for !bytes.Contains(out, []byte("fin-81")) {
-				select {
-				case chunk, ok := <-live:
-					if !ok {
-						errs <- errors.New("live closed")
-						return
-					}
-					out = append(out, chunk...)
-				case <-deadline:
-					errs <- errors.New("no end marker")
-					return
-				}
-			}
-			if err := checkSequence(out); err != nil {
+			if err := followToEnd(m, 1, "fin-81", nil, nil, nil); err != nil {
 				errs <- err
 			}
 		})
 	}
-	readUntil(t, first, "fin-81")
 	wg.Wait()
 	close(errs)
 	for err := range errs {
@@ -436,8 +424,55 @@ func TestAttachIsAtomic(t *testing.T) {
 	}
 }
 
-// checkSequence asserts that the "n=<i>" lines count up by one.
-func checkSequence(out []byte) error {
+// followToEnd reads attaches of terminal id until one shows marker. It starts
+// with the given attach, if any, and attaches again after a drop. The counter
+// sequence of every attach must be unbroken, also of one that was dropped.
+func followToEnd(m *Manager, id int, marker string, replay []byte, live <-chan []byte, detach func()) error {
+	deadline := time.After(waitLimit)
+	for range 100 {
+		if live == nil {
+			var err error
+			if replay, live, detach, err = m.Attach(id); err != nil {
+				return err
+			}
+		}
+		out, complete, err := readAttach(replay, live, marker, deadline)
+		detach()
+		if err != nil {
+			return err
+		}
+		if err := checkSequence(out, complete); err != nil {
+			return err
+		}
+		if complete {
+			return nil
+		}
+		live = nil
+	}
+	return fmt.Errorf("dropped 100 times before %q", marker)
+}
+
+// readAttach collects replay and live output until marker. complete is false
+// when the manager dropped the client first.
+func readAttach(replay []byte, live <-chan []byte, marker string, deadline <-chan time.Time) (out []byte, complete bool, err error) {
+	out = append([]byte(nil), replay...)
+	for !bytes.Contains(out, []byte(marker)) {
+		select {
+		case chunk, ok := <-live:
+			if !ok {
+				return out, false, nil
+			}
+			out = append(out, chunk...)
+		case <-deadline:
+			return out, false, fmt.Errorf("no %q within %s", marker, waitLimit)
+		}
+	}
+	return out, true, nil
+}
+
+// checkSequence asserts that the "n=<i>" lines count up by one. A complete
+// stream must end with the last counter.
+func checkSequence(out []byte, complete bool) error {
 	prev := -1
 	for _, m := range regexp.MustCompile(`n=(\d+)\r\n`).FindAllSubmatch(out, -1) {
 		n, _ := strconv.Atoi(string(m[1]))
@@ -446,7 +481,7 @@ func checkSequence(out []byte) error {
 		}
 		prev = n
 	}
-	if prev != 2999 {
+	if complete && prev != 2999 {
 		return fmt.Errorf("last counter %d, want 2999", prev)
 	}
 	return nil
