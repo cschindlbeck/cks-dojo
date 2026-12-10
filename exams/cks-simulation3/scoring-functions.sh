@@ -578,6 +578,7 @@ score_q11() {
 	pod=$(running_pod "$ns" client)
 	if [ -n "$pod" ]; then
 		before=$(node_run "$CP_NODE" "cat $tx 2>/dev/null")
+		# shellcheck disable=SC2016 # expands in the Pod
 		out=$("${KCTL[@]}" -n "$ns" exec "$pod" -- sh -c 'ok=0; for i in $(seq 1 30); do wget -q -T 5 -O /dev/null http://server-svc && ok=$((ok+1)); done; echo REACHED_$ok' 2>/dev/null)
 		after=$(node_run "$CP_NODE" "cat $tx 2>/dev/null")
 		grep -q 'REACHED_30' <<<"$out" && reach="true"
@@ -614,6 +615,7 @@ score_q12() {
 	if [ -n "$pod" ]; then
 		out=$("${KCTL[@]}" -n "$ns" exec "$pod" -c writer -- id 2>/dev/null)
 		grep -q 'uid=2000' <<<"$out" && grep -q 'gid=3000' <<<"$out" && grep -Eq 'groups=([^ ]*,)?4000([(,]|$)' <<<"$out" && id_ok="true"
+		# shellcheck disable=SC2016 # expands in the Pod
 		out=$("${KCTL[@]}" -n "$ns" exec "$pod" -c writer -- sh -c 'echo "$(stat -c "%g %Y" /data/report.txt) $(date +%s)"' 2>/dev/null)
 		read -r g m n <<<"$out"
 		[[ "$m" =~ ^[0-9]+$ ]] && [[ "$n" =~ ^[0-9]+$ ]] && [ "$g" = "4000" ] && [ $((n - m)) -le 60 ] && file_ok="true"
