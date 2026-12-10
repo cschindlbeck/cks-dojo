@@ -28,9 +28,13 @@ for f in /opt/homebrew/etc/profile.d/bash_completion.sh \
 		break
 	fi
 done
-if [ "${BASH_VERSINFO[0]}" -ge 4 ] && command -v kubectl >/dev/null 2>&1; then
+# kubectl completion calls _get_comp_words_by_ref from bash-completion.
+if [ "${BASH_VERSINFO[0]}" -ge 4 ] && command -v kubectl >/dev/null 2>&1 &&
+	declare -F _get_comp_words_by_ref >/dev/null; then
 	source <(kubectl completion bash)
 	complete -o default -F __start_kubectl k
+else
+	echo "cks-dojo: kubectl tab completion is off (macOS: brew install bash bash-completion@2, then restart ./cks-dojo.sh)" >&2
 fi
 PS1='\u@cks-dojo:\w\$ '
 `

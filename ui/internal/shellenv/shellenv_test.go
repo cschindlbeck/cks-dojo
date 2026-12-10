@@ -227,6 +227,9 @@ func TestRCFile(t *testing.T) {
 	if strings.Contains(string(data), "KUBECONFIG") {
 		t.Error("rc file must not mention KUBECONFIG")
 	}
+	if !strings.Contains(string(data), "declare -F _get_comp_words_by_ref") {
+		t.Error("rc file must load kubectl completion only with bash-completion")
+	}
 	if out, err := exec.Command("/bin/bash", "-n", path).CombinedOutput(); err != nil {
 		t.Errorf("bash -n: %v: %s", err, out)
 	}
