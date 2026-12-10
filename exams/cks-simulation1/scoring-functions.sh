@@ -217,9 +217,7 @@ score_q5() {
 	check_criterion "localhostProfile points at deny-chmod.json" \
 		"$(echo "$profile_path" | grep -q "deny-chmod.json" && echo true || echo false)" && ((score += 2))
 
-	local pod_running="false"
-	[ "$("${KCTL[@]}" -n "$ns" get pod "$pod" -o jsonpath='{.status.phase}' 2>/dev/null)" = "Running" ] && pod_running="true"
-	check_criterion "Pod is Running" "$pod_running" && ((score += 1))
+	check_criterion "Pod is Running and Ready" "$(pod_ready "$ns" "$pod")" && ((score += 1))
 
 	# Capture output first: with pipefail, the blocked chmod exit code would fail a piped grep.
 	local chmod_output
@@ -287,9 +285,8 @@ score_q7() {
 		jq -e '(.spec.template.spec.containers[0].securityContext.capabilities.drop // []) | index("ALL")' >/dev/null 2>&1 && drops_all="true"
 	check_criterion "capabilities.drop includes ALL" "$drops_all" && ((score += 1))
 
-	local pod_running="false"
-	[ "$("${KCTL[@]}" -n "$ns" get pods -l app="$deploy" -o jsonpath='{.items[0].status.phase}' 2>/dev/null)" = "Running" ] && pod_running="true"
-	check_criterion "Pod is Running (hardening didn't break it)" "$pod_running" && ((score += 1))
+	check_criterion "Deployment is rolled out and its Pod is Ready (hardening didn't break it)" \
+		"$(deploy_rolled_out "$ns" "$deploy")" && ((score += 1))
 
 	Q7_SCORE=$score
 	echo "  Question 7 score: $score / 10"
@@ -351,9 +348,8 @@ score_q9() {
 	check_criterion "Deployment does NOT use the vulnerable node:14 image" \
 		"$([ -n "$deploy_image" ] && [ "$uses_vulnerable" = "false" ] && echo true || echo false)" && ((score += 3))
 
-	local pod_running="false"
-	[ "$("${KCTL[@]}" -n "$ns" get pods -l app=web-supply-chain -o jsonpath='{.items[0].status.phase}' 2>/dev/null)" = "Running" ] && pod_running="true"
-	check_criterion "web-supply-chain pod is Running" "$pod_running" && ((score += 2))
+	check_criterion "web-supply-chain is rolled out and its Pod is Ready" \
+		"$(deploy_rolled_out "$ns" web-supply-chain)" && ((score += 2))
 
 	local manifest_saved="false"
 	[ -s "$LOCAL_EXAM_DIR/9/deployment.yaml" ] && manifest_saved="true"
@@ -417,14 +413,8 @@ score_q11() {
 	local score=0
 	local ns="monitoring"
 
-	local falco_pod
-	falco_pod=$("${KCTL[@]}" -n "$ns" get pods -l app.kubernetes.io/name=falco -o jsonpath='{.items[0].metadata.name}' 2>/dev/null)
-
-	local falco_running="false"
-	if [ -n "$falco_pod" ] && [ "$("${KCTL[@]}" -n "$ns" get pod "$falco_pod" -o jsonpath='{.status.phase}' 2>/dev/null)" = "Running" ]; then
-		falco_running="true"
-	fi
-	check_criterion "Falco is deployed and Running in $ns" "$falco_running" && ((score += 4))
+	check_criterion "Falco is deployed and all its Pods are Ready in $ns" \
+		"$(pods_ready "$ns" app.kubernetes.io/name=falco)" && ((score += 4))
 
 	# Match the rule text, not a severity word. The line must also exist in live Falco logs.
 	local evidence="$LOCAL_EXAM_DIR/11/falco-alert.txt"
@@ -466,9 +456,9 @@ score_q12() {
 	pod=$("${KCTL[@]}" -n "$ns" get pods -l app=token-app --field-selector=status.phase=Running \
 		--sort-by=.metadata.creationTimestamp -o jsonpath='{.items[-1:].metadata.name}' 2>/dev/null)
 	local pod_running="false"
-	[ -n "$pod" ] && pod_running="true"
+	[ -n "$pod" ] && pod_running=$(deploy_rolled_out "$ns" token-app)
 	# The seeded pod already runs, so this counts only after the change.
-	if check_criterion "token-app pod is Running" "$pod_running" && [ "$uses_sa" = "true" ]; then
+	if check_criterion "token-app is rolled out and its Pod is Ready" "$pod_running" && [ "$uses_sa" = "true" ]; then
 		((score += 1))
 	fi
 

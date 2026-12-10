@@ -528,7 +528,7 @@ score_q12() {
 
 	local kept="true"
 	for p in web cache; do
-		[ "$("${KCTL[@]}" -n "$ns" get pod "$p" -o jsonpath='{.status.phase}' 2>/dev/null)" = "Running" ] || kept="false"
+		[ "$(pod_ready "$ns" "$p")" = "true" ] || kept="false"
 	done
 	if check_criterion "The compliant Pods web and cache still run" "$kept" && [ "$gone" = "true" ]; then
 		((score += 1))

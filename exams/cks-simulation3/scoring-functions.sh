@@ -662,10 +662,11 @@ score_q13() {
 		and ((.securityContext.seccompProfile.type // $p.seccompProfile.type // "") | IN("RuntimeDefault", "Localhost")))' <<<"$pod" >/dev/null 2>&1 && res_ok="true"
 	check_criterion "Live Pod: CPU and memory requests and limits, seccomp profile" "$res_ok" && ((score += 1))
 
-	jq -e '.status.phase == "Running" and (.spec.containers | length) == 1
+	jq -e 'any(.status.conditions[]?; .type == "Ready" and .status == "True")
+		and (.spec.containers | length) == 1
 		and .spec.containers[0].image == "busybox:1.36"
 		and .spec.containers[0].command == ["sleep", "3600"]' <<<"$pod" >/dev/null 2>&1 && run_ok="true"
-	check_criterion "Pod is Running with image busybox:1.36 and command sleep 3600" "$run_ok" && ((score += 1))
+	check_criterion "Pod is Running and Ready with image busybox:1.36 and command sleep 3600" "$run_ok" && ((score += 1))
 
 	Q13_SCORE=$score
 	echo "  Question 13 score: $score / 8"
@@ -880,7 +881,7 @@ score_q18() {
 	local kept="true"
 	for p in frontend cache; do
 		grep -qx "$p" <<<"$pods" || kept="false"
-		[ "$("${KCTL[@]}" -n "$ns" get pod "$p" -o jsonpath='{.status.phase}' 2>/dev/null)" = "Running" ] || kept="false"
+		[ "$(pod_ready "$ns" "$p")" = "true" ] || kept="false"
 	done
 	if check_criterion "The immutable Pods frontend and cache still run" "$kept" && [ "$gone" = "true" ]; then
 		((score += 2))
