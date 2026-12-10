@@ -6,6 +6,7 @@ REPO_ROOT="$(cd "$EXAM_DIR/../.." && pwd)"
 source "$EXAM_DIR/exam.conf"
 source "$REPO_ROOT/scripts/lib/falco.sh"
 source "$REPO_ROOT/scripts/lib/seeded.sh"
+source "$REPO_ROOT/scripts/lib/nodes.sh"
 
 KCTL=(kubectl --context "$MINIKUBE_PROFILE")
 
@@ -44,6 +45,8 @@ for i in $(seq 1 "$TOTAL_QUESTIONS"); do
 	fi
 	mkdir -p "$REPO_ROOT/exam/course/$i"
 done
+
+setup_node_tools
 
 # === QUESTION SEED RESOURCES (one block per question, appended below) ===
 

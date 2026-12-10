@@ -58,6 +58,13 @@ named `cks-dojo-m02`) on its own profile, isolated from any other minikube clust
 on your machine. Allocate enough resources to Docker/your VM driver to run this
 alongside anything else you have (4+ CPUs / 8+ GB RAM recommended for this profile).
 
+Like the hosts of the real exam, both nodes get `vim`, and `kubectl` with the
+`k` alias and bash completion, for root and for the `minikube ssh` user. The
+node image has only a minimal `vi` and no bash-completion. On the first `setup`
+after `minikube start` or `recreate`, the setup installs them with `apt-get`,
+so the nodes need network access once. Without network, the setup prints a
+warning and you use `vi` and kubectl without completion.
+
 Optional: add `--keep-context` if you do not want minikube to switch your
 current kubectl context to `cks-dojo`. The exam UI works either way, because its
 shells use their own kubeconfig.
