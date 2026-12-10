@@ -263,7 +263,7 @@ Deploy Falco via Helm into the `monitoring` namespace. Once it's running,
 trigger a runtime security event (e.g. get an interactive shell in any running
 container with `kubectl exec -it ... -- sh`, which trips Falco's built-in
 "Terminal shell in container" rule), then save the matching alert line from
-the Falco pod's logs to `./exam/course/11/falco-alert.txt`.
+the Falco logs to `./exam/course/11/falco-alert.txt`.
 
 ---
 
