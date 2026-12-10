@@ -361,6 +361,11 @@ kubectl --context cks-dojo apply -f ./exam/course/9/deployment.yaml
 trivy's report is the evidence that scanning happened, and the deployed image
 tag is the evidence that the finding was acted on rather than ignored.
 
+Without `command: ["sleep", "3600"]`, the container runs the default command
+`node`. Without a terminal, `node` exits at once, and the Pod goes into
+`CrashLoopBackOff`. Its phase stays `Running`, but it is never Ready. Check
+with `kubectl -n supply-chain rollout status deploy/web-supply-chain`.
+
 ---
 
 ## Question 10 | etcd Encryption at Rest

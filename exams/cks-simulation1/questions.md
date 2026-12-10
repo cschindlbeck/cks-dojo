@@ -209,11 +209,13 @@ once the label is applied.
 
 ### Task
 
-Scan the `node:14` image for CRITICAL vulnerabilities with trivy, saving the
-report to `./exam/course/9/trivy-report.json`. Based on that report, deploy a
-Deployment named `web-supply-chain` in `supply-chain` using a newer, patched
-tag (e.g. `node:20-alpine`) instead - never deploy `node:14`. Save the
-manifest to `./exam/course/9/deployment.yaml`.
+1. Scan the image `node:14` with trivy for CRITICAL vulnerabilities. Save the
+   report in JSON format to `./exam/course/9/trivy-report.json`. The report
+   shows CRITICAL vulnerabilities, so `node:14` must never run in the cluster.
+2. Deploy the patched image `node:20-alpine` instead: create the Deployment
+   `web-supply-chain` in `supply-chain` with this image and the command
+   `sleep 3600`. The Pod must be Running.
+3. Save the manifest to `./exam/course/9/deployment.yaml`.
 
 ---
 
