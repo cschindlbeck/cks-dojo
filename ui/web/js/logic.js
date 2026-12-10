@@ -143,6 +143,18 @@ export function resultView(state) {
 	return state.result.ok ? "result" : "failed";
 }
 
+// resultSummary is the verdict line with percentages and the smaller line
+// with points. The score percentage rounds down, so a failed exam never shows
+// the passing percentage.
+export function resultSummary(result, passingPercentage) {
+	const percent =
+		result.max > 0 ? Math.floor((result.total * 100) / result.max) : 0;
+	return {
+		verdict: `${result.passed ? "PASS" : "FAIL"} (${percent}% / ${passingPercentage}%)`,
+		points: `Total ${result.total}/${result.max} (pass at ${result.threshold})`,
+	};
+}
+
 // shouldForwardInput decides whether terminal output of xterm.js (onData,
 // onBinary) goes to the shell. While xterm.js parses a scrollback replay,
 // it answers the terminal queries in it (device attributes, colors) again;

@@ -12,6 +12,7 @@ import {
 	pointsText,
 	questionMeta,
 	remainingNow,
+	resultSummary,
 	resultView,
 	shouldForwardInput,
 	shouldTick,
@@ -285,5 +286,33 @@ describe("shouldTick", () => {
 			assert.equal(shouldTick({ status, connected: true }), false, status);
 			assert.equal(shouldTick({ status, connected: false }), false, status);
 		}
+	});
+});
+
+describe("resultSummary", () => {
+	test("percentages in the verdict, points in the second line", () => {
+		const result = { total: 83, max: 153, threshold: 103, passed: false };
+		assert.deepEqual(resultSummary(result, 67), {
+			verdict: "FAIL (54% / 67%)",
+			points: "Total 83/153 (pass at 103)",
+		});
+	});
+
+	test("rounds down, so a fail never shows the pass percentage", () => {
+		const result = { total: 102, max: 153, threshold: 103, passed: false };
+		assert.equal(resultSummary(result, 67).verdict, "FAIL (66% / 67%)");
+	});
+
+	test("pass and empty maximum", () => {
+		assert.equal(
+			resultSummary({ total: 153, max: 153, threshold: 103, passed: true }, 67)
+				.verdict,
+			"PASS (100% / 67%)",
+		);
+		assert.equal(
+			resultSummary({ total: 0, max: 0, threshold: 0, passed: false }, 67)
+				.verdict,
+			"FAIL (0% / 67%)",
+		);
 	});
 });

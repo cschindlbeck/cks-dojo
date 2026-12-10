@@ -4,7 +4,7 @@
 
 import { post } from "./api.js";
 import { showNotice } from "./dialogs.js";
-import { resultView } from "./logic.js";
+import { resultSummary, resultView } from "./logic.js";
 import { store } from "./main.js";
 
 const SCORING_TEXT = "Scoring your exam. This takes a few minutes.";
@@ -129,27 +129,23 @@ function resultTable(result) {
 	return table;
 }
 
-function scoreView(result) {
-	const verdict = result.passed ? "PASS" : "FAIL";
+function scoreView(result, exam) {
+	const summary = resultSummary(result, exam.passing_percentage);
 	const heading = element(
 		"h2",
 		`result-verdict ${result.passed ? "is-pass" : "is-fail"}`,
-		verdict,
+		summary.verdict,
 	);
 	heading.tabIndex = -1;
 	heading.dataset.focus = "";
 	return [
 		heading,
-		element(
-			"p",
-			"result-total",
-			`Total: ${result.total} / ${result.max} (pass at ${result.threshold})`,
-		),
+		element("p", "result-total", summary.points),
 		resultTable(result),
 	];
 }
 
-function render(state) {
+function render(state, exam) {
 	const rv = resultView(state);
 	const key = JSON.stringify([rv, state.status, state.result]);
 	if (key === renderedKey) {
@@ -169,7 +165,7 @@ function render(state) {
 			nodes = failedView(state.result);
 			break;
 		case "result":
-			nodes = scoreView(state.result);
+			nodes = scoreView(state.result, exam);
 			break;
 	}
 	container.replaceChildren(...nodes);
