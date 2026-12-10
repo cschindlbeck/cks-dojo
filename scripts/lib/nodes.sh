@@ -1,5 +1,7 @@
 #!/bin/bash
-# Node preparation shared by all exams. Like on the real exam hosts, every node
+# Cluster and node preparation shared by all exams.
+
+# Like on the real exam hosts, every node
 # gets vim, and kubectl with the k alias and bash completion for root and the
 # docker user (the `minikube ssh` login).
 
@@ -61,3 +63,26 @@ setup_node_tools() (
 		minikube ssh -p "$MINIKUBE_PROFILE" -n "$node" -- "$NODE_TOOLS_SCRIPT"
 	done
 )
+
+# require_api_server waits up to 60 s for /readyz. A broken kube-apiserver
+# manifest from an earlier attempt otherwise fails the setup with an unclear
+# openapi error.
+require_api_server() {
+	local i
+	for i in $(seq 1 12); do
+		kubectl --context "$MINIKUBE_PROFILE" get --raw /readyz >/dev/null 2>&1 && return 0
+		[ "$i" = 1 ] && echo "Waiting for the kube-apiserver of '$MINIKUBE_PROFILE'..."
+		sleep 5
+	done
+	cat >&2 <<MSG
+Error: the kube-apiserver of '$MINIKUBE_PROFILE' is not reachable.
+  If minikube is stopped: minikube start -p $MINIKUBE_PROFILE
+  Otherwise, an earlier attempt may have broken the kube-apiserver manifest.
+  On the control-plane node (minikube ssh -p $MINIKUBE_PROFILE -n $MINIKUBE_PROFILE, then sudo -i):
+    crictl ps -a --name kube-apiserver
+    crictl logs <container-id>
+    vim /etc/kubernetes/manifests/kube-apiserver.yaml
+  If you cannot fix it: ./cks-dojo.sh ${EXAM_ID#cks-simulation} recreate
+MSG
+	return 1
+}
