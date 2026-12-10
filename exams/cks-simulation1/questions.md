@@ -26,7 +26,7 @@ The security team wants an audit policy that logs all requests to `secrets` and
 
 1. Write the policy to `./exam/course/1/audit-policy.yaml`.
 2. Copy it onto the control-plane node at `/etc/kubernetes/audit-policy.yaml`
-   (`minikube ssh -p cks-dojo -n cks-dojo`).
+   (`minikube ssh -p cks-dojo -n cks-dojo`, then `sudo -i`).
 3. Edit the kube-apiserver static pod manifest on the control-plane node
    (`/etc/kubernetes/manifests/kube-apiserver.yaml`) to mount that file and a
    `/var/log/kubernetes/audit/` log directory, and add:
@@ -53,7 +53,8 @@ The `net-hardening` namespace has two Deployments: `frontend` (label
 `app=frontend`) and `backend` (label `app=backend`, exposed via Service
 `backend-svc` on port 80).
 
-Write NetworkPolicies to `./exam/course/2/netpol.yaml` and apply them so that:
+Write NetworkPolicies to `./exam/course/2/netpol.yaml` and apply them. You can
+use as many NetworkPolicies as you need, with any names. The result must be:
 - By default, no ingress traffic is allowed to any pod in `net-hardening`.
 - Pods labeled `app=frontend` are allowed to reach pods labeled `app=backend`
   on TCP port 80.
@@ -93,7 +94,7 @@ nothing else - it must not be able to create pods, or read secrets.
 
 ### Task
 
-On the worker node `cks-dojo-m02` (`minikube ssh -p cks-dojo -n cks-dojo-m02`),
+On the worker node `cks-dojo-m02` (`minikube ssh -p cks-dojo -n cks-dojo-m02`, then `sudo -i`),
 edit `/var/lib/kubelet/config.yaml` so that:
 - `authentication.anonymous.enabled` is `false`.
 - `readOnlyPort` is `0`.
@@ -146,8 +147,9 @@ Run kube-bench against the control-plane node using the provided
 `./exam/course/6/kube-bench-report.txt`.
 
 Then remediate the finding about kube-apiserver profiling by adding
-`--profiling=false` to the kube-apiserver static pod manifest (alongside the
-audit flags already added in Question 1 - do not remove them).
+`--profiling=false` to the kube-apiserver static pod manifest on the
+control-plane node (`minikube ssh -p cks-dojo -n cks-dojo`, then `sudo -i`),
+alongside the audit flags already added in Question 1 - do not remove them.
 
 ---
 
@@ -232,7 +234,8 @@ Configure encryption at rest for Secrets:
 1. Write an `EncryptionConfiguration` (aescbc provider) to
    `./exam/course/10/encryption-config.yaml`.
 2. Copy it onto the control-plane node at
-   `/etc/kubernetes/enc/encryption-config.yaml`.
+   `/etc/kubernetes/enc/encryption-config.yaml`
+   (`minikube ssh -p cks-dojo -n cks-dojo`, then `sudo -i`).
 3. Add `--encryption-provider-config=/etc/kubernetes/enc/encryption-config.yaml`
    to the kube-apiserver static pod manifest (alongside the flags from
    Questions 1 and 6 - do not remove them), with a matching volume mount.
@@ -329,7 +332,7 @@ Fix both:
 ### Task
 
 A process on the worker node `cks-dojo-m02`
-(`minikube ssh -p cks-dojo -n cks-dojo-m02`) listens on TCP port `9999`. The
+(`minikube ssh -p cks-dojo -n cks-dojo-m02`, then `sudo -i`) listens on TCP port `9999`. The
 node does not need it.
 
 1. Find the systemd service that starts this process.

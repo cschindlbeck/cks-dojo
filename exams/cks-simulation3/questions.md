@@ -58,7 +58,7 @@ It runs on the control-plane node `cks-dojo`.
    `./exam/course/2/kube-bench.txt`.
 2. The report has failed checks for the profiling endpoint of
    kube-controller-manager and kube-scheduler. Fix both on the control-plane
-   node (`minikube ssh -p cks-dojo -n cks-dojo`). Do not change the
+   node (`minikube ssh -p cks-dojo -n cks-dojo`, then `sudo -i`). Do not change the
    kube-apiserver.
 3. Wait until both Pods are `Ready` again in `kube-system`.
 
@@ -116,7 +116,7 @@ New worker nodes join the cluster with a bootstrap token. Prepare one.
    `system:node-bootstrapper`. Give the group no other rights.
 
 You can create the token as a Secret in `kube-system`, or with `kubeadm token
-create` on the control-plane node (`minikube ssh -p cks-dojo -n cks-dojo`).
+create` on the control-plane node (`minikube ssh -p cks-dojo -n cks-dojo`, then `sudo -i`).
 On this node, `kubeadm` is not in the `PATH`. It is in
 `/var/lib/minikube/binaries/<version>/` and needs `--kubeconfig
 /etc/kubernetes/admin.conf`.
@@ -198,7 +198,7 @@ Do not change the ClusterRoleBinding, and do not create new bindings.
 ### Task
 
 A review of the worker node `cks-dojo-m02`
-(`minikube ssh -p cks-dojo -n cks-dojo-m02`) found a weak SSH setup:
+(`minikube ssh -p cks-dojo -n cks-dojo-m02`, then `sudo -i`) found a weak SSH setup:
 
 - The effective sshd configuration must have `PermitRootLogin no`,
   `PasswordAuthentication no`, `PermitEmptyPasswords no` and `MaxAuthTries 3`.
@@ -585,7 +585,7 @@ In one container, a process keeps trying to connect to `10.66.6.6:6667`. Its
 process name looks like a kernel thread.
 
 Find the process and its container on the nodes
-(`minikube -p cks-dojo ssh -n <node>`) with `/proc` and `crictl`.
+(`minikube -p cks-dojo ssh -n <node>`, then `sudo -i`) with `/proc` and `crictl`.
 
 1. Write the name of the Deployment to `./exam/course/20/deployment.txt`.
 2. Write the full path of the executable of the process, as the container sees

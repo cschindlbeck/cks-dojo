@@ -76,7 +76,7 @@ The cluster has no Ingress controller. You do not need to test the Ingress.
 ### Task
 
 The directory `/opt/cks/binaries/` on the worker node `cks-dojo-m02`
-(`minikube ssh -p cks-dojo -n cks-dojo-m02`) holds the binaries `kubeadm`,
+(`minikube ssh -p cks-dojo -n cks-dojo-m02`, then `sudo -i`) holds the binaries `kubeadm`,
 `kubectl` and `kubelet`. The release SHA512 checksums are in
 `./exam/course/3/release-sha512.txt`.
 
@@ -185,7 +185,7 @@ Do not change the RoleBinding, and do not create new RBAC objects.
 ### Task
 
 Two findings are open for the worker node `cks-dojo-m02`
-(`minikube ssh -p cks-dojo -n cks-dojo-m02`):
+(`minikube ssh -p cks-dojo -n cks-dojo-m02`, then `sudo -i`):
 
 1. Somebody placed a file with the SUID bit set below `/usr/local/`. Find it
    and delete it. Write its full path to `./exam/course/7/suid.txt`.
@@ -208,7 +208,7 @@ Two findings are open for the worker node `cks-dojo-m02`
 ### Task
 
 An audit of the worker node `cks-dojo-m02`
-(`minikube ssh -p cks-dojo -n cks-dojo-m02`) found two problems with local
+(`minikube ssh -p cks-dojo -n cks-dojo-m02`, then `sudo -i`) found two problems with local
 user accounts:
 
 1. Besides `root`, a second account has the UID `0`. Delete this account.
@@ -427,7 +427,7 @@ In namespace `tag-lab`, every image must name a fixed version.
 ### Task
 
 Turn on audit logging on the control-plane node
-(`minikube ssh -p cks-dojo -n cks-dojo`) with a policy that follows these
+(`minikube ssh -p cks-dojo -n cks-dojo`, then `sudo -i`) with a policy that follows these
 rules, in this order of priority:
 
 - Do not log the stage `RequestReceived` for any request.
