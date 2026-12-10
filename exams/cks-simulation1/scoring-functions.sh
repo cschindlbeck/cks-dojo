@@ -76,7 +76,7 @@ score_q2() {
 
 	local allowed="false"
 	"${KCTL[@]}" -n "$ns" delete pod netpol-test-allowed --ignore-not-found --force --grace-period=0 >/dev/null 2>&1
-	if "${KCTL[@]}" -n "$ns" run netpol-test-allowed--rm -i --restart=Never --image=busybox:1.36 \
+	if "${KCTL[@]}" -n "$ns" run netpol-test-allowed --rm -i --restart=Never --image=busybox:1.36 \
 		--overrides='{"apiVersion":"v1","metadata":{"labels":{"app":"frontend"}},"spec":{"containers":[{"name":"netpol-test-allowed","image":"busybox:1.36","command":["wget","-q","-T","5","-O-","http://backend-svc"]}]}}' \
 		>/dev/null 2>&1; then
 		allowed="true"
