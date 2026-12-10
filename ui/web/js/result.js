@@ -138,9 +138,13 @@ function scoreView(result, exam) {
 	);
 	heading.tabIndex = -1;
 	heading.dataset.focus = "";
+	const warnings = (result.warnings ?? []).map((text) =>
+		element("p", "result-warning", text),
+	);
 	return [
 		heading,
 		element("p", "result-total", summary.points),
+		...warnings,
 		resultTable(result),
 	];
 }

@@ -89,3 +89,24 @@ func TestParseFail(t *testing.T) {
 		t.Errorf("got %+v", res)
 	}
 }
+
+func TestParseWarning(t *testing.T) {
+	out := "\x1b[0;33mQuestion 1 | A (5 points)\x1b[0m\n  [FAIL] x\n  Question 1 score: 0 / 5\n\n" +
+		"SCORING WARNING: kube-apiserver restarted during scoring.\r\n" +
+		"TOTAL: 0 / 5 -- FAIL (threshold: 4)\n"
+	res, err := Parse([]byte(out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Warnings) != 1 || res.Warnings[0] != "kube-apiserver restarted during scoring." {
+		t.Errorf("Warnings = %q", res.Warnings)
+	}
+
+	ok, err := parseFile(t, "ok.log")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok.Warnings != nil {
+		t.Errorf("Warnings without warning lines = %q, want nil", ok.Warnings)
+	}
+}

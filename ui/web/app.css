@@ -731,6 +731,14 @@ a.menu-item {
 	font-size: 13px;
 }
 
+.result-warning {
+	margin: 0 0 16px;
+	padding: 8px 12px;
+	border-left: 4px solid var(--color-flagged);
+	color: var(--color-flagged);
+	font-weight: 600;
+}
+
 .result-table {
 	width: 100%;
 	border-collapse: collapse;

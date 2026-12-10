@@ -53,3 +53,10 @@ deploy_rolled_out() {
 		[ "${updated:-0}" = "$desired" ] && [ "${available:-0}" = "$desired" ] && [ "${total:-0}" = "$desired" ] &&
 		echo true || echo false
 }
+
+# apiserver_container_id prints the ID of the running kube-apiserver container,
+# or nothing when the API server does not answer. A new ID means a restart.
+apiserver_container_id() {
+	"${KCTL[@]}" -n kube-system get pods -l component=kube-apiserver \
+		-o jsonpath='{.items[0].status.containerStatuses[0].containerID}' 2>/dev/null
+}

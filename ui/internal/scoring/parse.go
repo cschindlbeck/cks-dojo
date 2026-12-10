@@ -25,12 +25,15 @@ type QuestionResult struct {
 
 // Result is the outcome of a scoring run. Failures have OK == false.
 type Result struct {
-	OK        bool             `json:"ok"`
-	Failure   string           `json:"failure,omitempty"`
-	Total     int              `json:"total"`
-	Max       int              `json:"max"`
-	Threshold int              `json:"threshold"`
-	Passed    bool             `json:"passed"`
+	OK        bool   `json:"ok"`
+	Failure   string `json:"failure,omitempty"`
+	Total     int    `json:"total"`
+	Max       int    `json:"max"`
+	Threshold int    `json:"threshold"`
+	Passed    bool   `json:"passed"`
+	// Warnings are the SCORING WARNING lines, for example a kube-apiserver
+	// restart during the scoring.
+	Warnings  []string         `json:"warnings,omitempty"`
 	Questions []QuestionResult `json:"questions"`
 	Log       string           `json:"log,omitempty"`
 }
@@ -40,6 +43,7 @@ var (
 	headerRe    = regexp.MustCompile(`^Question (\d+) \| (.+) \((\d+) points?\)$`)
 	criterionRe = regexp.MustCompile(`^\[(PASS|FAIL)\] (.*)$`)
 	scoreRe     = regexp.MustCompile(`^Question (\d+) score: (\d+) / (\d+)$`)
+	warningRe   = regexp.MustCompile(`^SCORING WARNING: (.+)$`)
 	totalRe     = regexp.MustCompile(`^TOTAL: (\d+) / (\d+) -- (PASS|FAIL) \(threshold: (\d+)\)$`)
 )
 
@@ -67,6 +71,8 @@ func Parse(output []byte) (Result, error) {
 				cur.Score, _ = strconv.Atoi(m[2])
 				cur.Max, _ = strconv.Atoi(m[3])
 			}
+		} else if m := warningRe.FindStringSubmatch(line); m != nil {
+			res.Warnings = append(res.Warnings, m[1])
 		} else if m := totalRe.FindStringSubmatch(line); m != nil {
 			res.Total, _ = strconv.Atoi(m[1])
 			res.Max, _ = strconv.Atoi(m[2])
