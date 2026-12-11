@@ -780,9 +780,12 @@ done
 # cache-sync: cat /etc/shadow > /dev/null
 ```
 
-Option 3, watch the processes on the nodes (`minikube ssh -p cks-dojo -n
-<node>`, then `ps -ef | grep shadow` a few times, and map the PID to a
-container with `crictl ps` and `crictl inspect`).
+Option 3 is Option 2 on the node (`minikube ssh -p cks-dojo -n <node>`, then
+`sudo -i`): find the containers with `crictl ps`, then read each script with
+`crictl exec <container-id> cat /opt/app/start.sh`. `crictl inspect` and
+`crictl logs` do not help, because all three run `sh /opt/app/start.sh` and
+log nothing. `ps -ef | grep shadow` does not help either: `cat` runs only a
+few milliseconds every 5 seconds, so `ps` almost never sees it.
 
 Then:
 

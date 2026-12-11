@@ -460,8 +460,7 @@ Other namespaces must not be affected.
 One of the three Deployments in `runtime-lab` is compromised: its container
 reads the file `/etc/shadow` again and again.
 
-1. Find the Deployment. You can use Falco (Question 11), `crictl` or `ps` on
-   the nodes, or any other method.
+1. Find the Deployment. You can use Falco (Question 11) or any other method.
 2. Scale that Deployment to 0 replicas. Do not delete it, and do not change
    the other two Deployments.
 3. Write the name of the Deployment to `./exam/course/19/deployment.txt`.
