@@ -17,9 +17,12 @@ exam, score an exam, or reset the cluster. Option 1 asks for the mode
 (practice or strict), runs the setup, and opens the exam in your default
 browser. The steps below do the same from the command line.
 
-There are three exams with different questions: `1` (CKS Simulation 1), `2`
-(CKS Simulation 2) and `3` (CKS Simulation 3). The examples use exam 1. For
-another exam, use its number instead.
+There are four exams with different questions: `1` (CKS Simulation 1), `2`
+(CKS Simulation 2), `3` (CKS Simulation 3) and `4` (CKS Simulation 4). Exam 4
+is a short drill of 10 questions in 75 minutes for weak spots: node work with
+`sudo -i`, kube-bench, Docker, Secret encoding, CiliumNetworkPolicy, Falco rule
+syntax and audit policies. The examples use exam 1. For another exam, use its
+number instead.
 
 1. Read [PREREQUISITES.md](PREREQUISITES.md) and start the cluster.
 2. `./cks-dojo.sh 1 setup` puts the cluster objects of every question back
@@ -71,17 +74,17 @@ server runs in one terminal, a second start (TUI or CLI) stops with the PID of
 that server and runs no setup.
 
 Setup does not undo kube-apiserver changes from Questions 1, 6 and 10 of exam
-1 and Question 17 of exam 2. With etcd encryption on, a restored manifest
+1, Question 17 of exam 2 and Question 10 of exam 4. With etcd encryption on, a restored manifest
 would make the encrypted Secrets unreadable. If the manifest still has these
 flags, setup prints a warning. Then recreate the cluster.
 
-All three exams use the same `cks-dojo` cluster and the same `exam/course/`
+All exams use the same `cks-dojo` cluster and the same `exam/course/`
 directory. Each exam uses its own namespaces. Run `setup --reset` when you
 change to another exam, so that no answer files of the other exam are left.
 You can run the exams in any order. The Falco in namespace `falco` is shared
-by exam 3 (Question 17) and exam 2 (Question 18). Each setup resets it: exam 1
-starts without Falco (Question 11 installs it), and exams 2 and 3 start with
-exactly one Falco in namespace `falco`. When that Falco is already there and
+by exam 2 (Question 18), exam 3 (Question 17) and exam 4 (Question 9). Each
+setup resets it: exam 1 starts without Falco (Question 11 installs it), and
+exams 2, 3 and 4 start with exactly one Falco in namespace `falco`. When that Falco is already there and
 unchanged, the setup keeps it.
 
 Exam 3 makes cluster-wide changes: Calico WireGuard, flags of
@@ -94,6 +97,13 @@ repairs it. Question 7 of exam 3 leaves a weak sshd configuration on
 `cks-dojo-m02` (root login and password login on) until the exam 3 setup runs
 again. With the docker driver, the SSH port of the node is bound to 127.0.0.1
 only.
+
+Exam 4 makes these node changes: it starts the Docker daemon on
+`cks-dojo-m02` (Kubernetes keeps using containerd), sets mode 644 on
+`/etc/kubernetes/admin.conf` and `/var/lib/kubelet/config.yaml`, and removes
+the user `etcd` on `cks-dojo`. It also installs the CiliumNetworkPolicy CRD
+from GitHub (Cilium itself does not run). The exam 4 setup resets them. The
+other exams ignore them.
 
 Want a clean cluster? `./cks-dojo.sh 1 recreate` deletes the `cks-dojo`
 minikube profile, creates it again, and runs `setup --reset`. It asks for

@@ -7,10 +7,10 @@ any other minikube profile you may already have running.
 
 - `kubectl`
 - `minikube` (>= 1.30)
-- `helm` (exam 1: you deploy Falco in question 11. Exams 2 and 3: setup
-  installs Falco (question 18 and question 17) from the `falcosecurity` chart
-  repository, which it adds if it is missing. Exam 3 question 17 also uses
-  `helm upgrade`)
+- `helm` (exam 1: you deploy Falco in question 11. Exams 2, 3 and 4: setup
+  installs Falco (question 18, question 17 and question 9) from the
+  `falcosecurity` chart repository, which it adds if it is missing. Exam 3
+  question 17 and exam 4 question 9 also use `helm upgrade`)
 - `trivy` CLI (exam 1: questions 9 and 18, exam 2: questions 14 and 16, exam 3:
   question 16): `brew install trivy` or see https://aquasecurity.github.io/trivy/.
   The scoring of exam 3 question 16 runs `trivy fs --scanners secret` again.
@@ -20,7 +20,8 @@ any other minikube profile you may already have running.
 - `kubesec` (exam 3, question 13), for you to run. The scoring does not need
   it. There is no Homebrew formula, and the Docker image is amd64 only. Install
   it with `go install github.com/controlplaneio/kubesec/v2@latest`.
-- `openssl` (exam 2: setup makes a test certificate, and question 4 needs a key and a CSR)
+- `openssl` (exam 2: setup makes a test certificate, and question 4 needs a key and a CSR.
+  Exam 4: setup makes certificates for questions 1 and 4)
 - `jq` (used by the scoring of several questions): `brew install jq` or see https://jqlang.org/
 
 `kube-bench` (question 6) runs as a Kubernetes Job using the official

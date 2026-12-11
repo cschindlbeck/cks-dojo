@@ -1,0 +1,53 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: db-con
+  namespace: orders
+type: Opaque
+immutable: true
+data:
+  DB_PASSWORD: T3JkZXJzLU9sZC0yMDI1
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: order-sync
+  namespace: orders
+  labels:
+    app: order-sync
+spec:
+  containers:
+    - name: sync
+      image: busybox:1.36
+      command: ["sleep", "infinity"]
+      env:
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: db-con
+              key: DB_PASSWORD
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: order-api
+  namespace: orders
+  labels:
+    app: order-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: order-api
+  template:
+    metadata:
+      labels:
+        app: order-api
+    spec:
+      containers:
+        - name: api
+          image: busybox:1.36
+          command: ["sleep", "infinity"]
+          envFrom:
+            - secretRef:
+                name: db-con

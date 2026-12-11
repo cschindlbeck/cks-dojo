@@ -1,0 +1,40 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-data
+  namespace: reporting
+data:
+  db.conf: |
+    host=reports-db.reporting.svc
+    user=report
+    password=R3port-View-99
+  api.token: tok-5f2b9c1d7e
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: report-ui
+  namespace: reporting
+  labels:
+    app: report-ui
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: report-ui
+  template:
+    metadata:
+      labels:
+        app: report-ui
+    spec:
+      containers:
+        - name: ui
+          image: busybox:1.36
+          command: ["sleep", "infinity"]
+          volumeMounts:
+            - name: config
+              mountPath: /app/config
+      volumes:
+        - name: config
+          configMap:
+            name: app-data

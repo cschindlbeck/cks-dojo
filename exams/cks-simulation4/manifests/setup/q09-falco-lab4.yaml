@@ -1,0 +1,24 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keystore
+  namespace: falco-lab4
+  labels:
+    app: keystore
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: keystore
+  template:
+    metadata:
+      labels:
+        app: keystore
+    spec:
+      containers:
+        - name: keystore
+          image: alpine:3.20
+          command:
+            - sh
+            - -c
+            - mkdir -p /srv/keys && head -c 32 /dev/urandom | base64 > /srv/keys/signing.key && exec sleep infinity

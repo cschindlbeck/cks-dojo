@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: smtp-auth
+  namespace: mail-relay
+type: Opaque
+data:
+  user: cmVsYXlAZXhhbXBsZS5jb20=
+  # "Relay-Pass-4711" plus a newline, as `echo | base64` makes it.
+  password: UmVsYXktUGFzcy00NzExCg==
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: partner-api
+  namespace: mail-relay
+type: Opaque
+data:
+  api-key: YWstN0hxMi1acDl4LUxtNGM=
