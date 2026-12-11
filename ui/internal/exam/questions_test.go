@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -79,6 +80,10 @@ func checkDomainWeights(t *testing.T, qs []Question) {
 	}
 }
 
+// drillRE matches the exam.conf line that marks a short drill. A drill has
+// fewer questions and does not follow the CKS domain weights.
+var drillRE = regexp.MustCompile(`(?m)^EXAM_KIND="?drill"?[ \t]*$`)
+
 // TestLoadAllExams loads every exam in the repo like the exam UI does.
 func TestLoadAllExams(t *testing.T) {
 	repoRoot, err := filepath.Abs("../../..")
@@ -98,6 +103,13 @@ func TestLoadAllExams(t *testing.T) {
 			ex, err := Load(context.Background(), repoRoot, num)
 			if err != nil {
 				t.Fatal(err)
+			}
+			conf, err := os.ReadFile(filepath.Join(dir, "exam.conf"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if drillRE.Match(conf) {
+				return
 			}
 			if len(ex.Questions) != 20 {
 				t.Errorf("got %d questions, want 20", len(ex.Questions))
