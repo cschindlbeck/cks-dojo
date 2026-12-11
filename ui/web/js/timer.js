@@ -15,6 +15,9 @@ import {
 import { store } from "./main.js";
 
 const TICK_MS = 1000;
+// The official ExamUI only says "a visible alert" shows at 30, 15 and 5
+// minutes. Errors stay until dismissed; time alerts hide by themselves.
+const ALERT_VISIBLE_MS = 8000;
 
 // A cue for each level, so the level does not show by color alone.
 const CUES = {
@@ -43,7 +46,9 @@ function render() {
 				fired.add(m);
 			}
 			// After a jump (sleeping laptop), only the lowest alert matters.
-			showNotice(alertText(crossed[crossed.length - 1]));
+			showNotice(alertText(crossed[crossed.length - 1]), {
+				hideAfterMs: ALERT_VISIBLE_MS,
+			});
 		}
 	} else {
 		// No alert for a crossing that happened while the clock stood still.

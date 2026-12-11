@@ -16,9 +16,10 @@ function isActive(state) {
 	return state.status === "running" || state.status === "paused";
 }
 
-// showNotice shows a message that stays until the candidate dismisses it.
-// It is not modal. The newest notices stay when there are too many.
-export function showNotice(text) {
+// showNotice shows a message that is not modal. It stays until the
+// candidate dismisses it, or for hideAfterMs when that is set. The newest
+// notices stay when there are too many.
+export function showNotice(text, { hideAfterMs = 0 } = {}) {
 	const notices = byId("notices");
 	const notice = document.createElement("div");
 	notice.className = "notice";
@@ -37,6 +38,9 @@ export function showNotice(text) {
 	notices.append(notice);
 	while (notices.children.length > MAX_NOTICES) {
 		notices.firstElementChild.remove();
+	}
+	if (hideAfterMs > 0) {
+		setTimeout(() => notice.remove(), hideAfterMs);
 	}
 }
 
