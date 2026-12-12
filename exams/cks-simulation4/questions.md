@@ -255,7 +255,7 @@ Create the CiliumNetworkPolicy `db-ingress` in the namespace `ledger`:
 ### Task
 
 Falco runs in the namespace `falco`. It was installed with Helm as the release
-`falco` (chart `falcosecurity/falco`, version `9.2.0`). The Pod of the
+`falco` (chart `falcosecurity/falco`, version `9.2.2`). The Pod of the
 Deployment `keystore` in `falco-lab4` keeps a key at `/srv/keys/signing.key`.
 
 Add two custom rules through the Helm values (`customRules`). Keep the

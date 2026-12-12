@@ -817,7 +817,7 @@ customRules:
 ```
 
 ```bash
-helm -n falco upgrade falco falcosecurity/falco --version 9.2.0 --reuse-values -f falco-q17.yaml
+helm -n falco upgrade falco falcosecurity/falco --version 9.2.2 --reuse-values -f falco-q17.yaml
 k -n falco rollout status ds/falco
 
 k -n falco-lab3 exec -it deploy/toolbox -- sh

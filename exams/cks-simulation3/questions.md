@@ -491,7 +491,7 @@ files without secrets.
 ### Task
 
 Falco runs in the namespace `falco`. It was installed with Helm as the release
-`falco` (chart `falcosecurity/falco`, version `9.2.0`). It loads its default
+`falco` (chart `falcosecurity/falco`, version `9.2.2`). It loads its default
 rules from `/etc/falco/falco_rules.yaml`.
 
 1. Override the default rule `Terminal shell in container` in a custom rules

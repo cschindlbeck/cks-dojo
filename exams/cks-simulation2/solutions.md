@@ -719,7 +719,7 @@ customRules:
 ```
 
 ```bash
-helm -n falco upgrade falco falcosecurity/falco --version 9.2.0 --reuse-values -f falco-custom.yaml
+helm -n falco upgrade falco falcosecurity/falco --version 9.2.2 --reuse-values -f falco-custom.yaml
 k -n falco rollout status ds/falco
 
 k -n falco logs -l app.kubernetes.io/name=falco -c falco --tail=-1 | grep "Package manager run in container"

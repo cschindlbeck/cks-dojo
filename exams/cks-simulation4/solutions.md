@@ -408,7 +408,7 @@ customRules:
 
 ```bash
 helm -n falco get values falco
-helm -n falco upgrade falco falcosecurity/falco --version 9.2.0 --reuse-values -f /tmp/falco-q9.yaml
+helm -n falco upgrade falco falcosecurity/falco --version 9.2.2 --reuse-values -f /tmp/falco-q9.yaml
 k -n falco rollout status ds/falco
 
 k -n falco-lab4 exec deploy/keystore -- cat /srv/keys/signing.key
