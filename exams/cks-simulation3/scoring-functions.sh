@@ -682,7 +682,7 @@ score_q14() {
 
 	local lint_ok="false" tmp
 	if ! command -v kube-linter >/dev/null 2>&1; then
-		check_criterion "kube-linter is not installed: install it (brew install kube-linter) to score this question" "false"
+		check_criterion "kube-linter is not installed: install it (see PREREQUISITES.md) to score this question" "false"
 	else
 		tmp=$(mktemp -d)
 		[ -f "$file" ] && ! grep -q 'ignore-check.kube-linter.io' "$file" &&
@@ -784,7 +784,7 @@ app/scripts/deploy.sh"
 
 	local clean_ok="false" tmp
 	if ! command -v trivy >/dev/null 2>&1; then
-		check_criterion "trivy is not installed: install it (brew install trivy) to score this question" "false"
+		check_criterion "trivy is not installed: install it (see PREREQUISITES.md) to score this question" "false"
 	else
 		if [ -f "$app/config/settings.py" ]; then
 			tmp=$(mktemp -d)

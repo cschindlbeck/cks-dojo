@@ -249,6 +249,21 @@ func TestBashVersionOK(t *testing.T) {
 	}
 }
 
+func TestInstallHint(t *testing.T) {
+	for goos, want := range map[string]string{
+		"darwin":  "brew install bash bash-completion@2",
+		"linux":   "sudo apt install bash-completion",
+		"freebsd": "PREREQUISITES.md",
+	} {
+		if got := installHint(goos); !strings.Contains(got, want) {
+			t.Errorf("installHint(%q) = %q, want it to contain %q", goos, got, want)
+		}
+	}
+	if got := installHint("linux"); !strings.Contains(got, "sudo dnf install bash-completion") {
+		t.Errorf("installHint(linux) = %q, want the Fedora command too", got)
+	}
+}
+
 func TestShellHasAliasAndContext(t *testing.T) {
 	// The fake kubectl prints nothing for "completion" and exits 0.
 	testutil.FakeKubectl(t, markerKubectl)

@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -34,7 +35,7 @@ if [ "${BASH_VERSINFO[0]}" -ge 4 ] && command -v kubectl >/dev/null 2>&1 &&
 	source <(kubectl completion bash)
 	complete -o default -F __start_kubectl k
 else
-	echo "cks-dojo: kubectl tab completion is off (macOS: brew install bash bash-completion@2, then restart ./cks-dojo.sh)" >&2
+	echo "cks-dojo: kubectl tab completion is off (see PREREQUISITES.md, then restart ./cks-dojo.sh)" >&2
 fi
 PS1='\u@cks-dojo:\w\$ '
 `
@@ -47,11 +48,23 @@ var completionPaths = []string{
 	"/etc/bash_completion",
 }
 
-const (
-	fallbackBash   = "/bin/bash"
-	oldBashWarning = "bash is older than 4.1: kubectl completion is off (macOS: brew install bash bash-completion@2)"
-	noCompletion   = "bash-completion v2 not found: tab completion for kubectl is off (macOS: brew install bash-completion@2)"
+const fallbackBash = "/bin/bash"
+
+var (
+	oldBashWarning = "bash is older than 4.1: kubectl completion is off (" + installHint(runtime.GOOS) + ")"
+	noCompletion   = "bash-completion v2 not found: tab completion for kubectl is off (" + installHint(runtime.GOOS) + ")"
 )
+
+// installHint tells how to install bash 4.1+ and bash-completion v2 on goos.
+func installHint(goos string) string {
+	switch goos {
+	case "darwin":
+		return "macOS: brew install bash bash-completion@2"
+	case "linux":
+		return "Debian/Ubuntu: sudo apt install bash-completion, Fedora: sudo dnf install bash-completion"
+	}
+	return "see PREREQUISITES.md"
+}
 
 type Prepared struct {
 	Spec     term.ShellSpec
