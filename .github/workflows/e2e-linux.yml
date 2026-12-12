@@ -9,8 +9,6 @@ on:
     types: [completed]
     branches: [main]
   workflow_dispatch:
-  # TEMP: check the Falco fix on Linux. Revert before the merge.
-  pull_request:
 
 permissions:
   contents: read
@@ -26,13 +24,12 @@ jobs:
     # The branch filter alone also matches a fork branch named main.
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      github.event_name == 'pull_request' ||
       (github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push')
     strategy:
       fail-fast: false
       matrix:
-        exam: [4]
+        exam: [1, 2, 3, 4]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
