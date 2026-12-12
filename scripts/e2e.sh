@@ -106,7 +106,30 @@ if grep -qE 'bash-completion v2 not found|bash is older than 4\.1' "$ui_log"; th
 	fail "the exam shell has no kubectl completion"
 fi
 
+# Prints the cluster state that explains a failed setup: nodes, all Pods, and
+# describe and logs of each Pod that is not ready.
+diagnose() {
+	local k=(kubectl --context "$MINIKUBE_PROFILE") ns name
+	echo "=== Diagnostics"
+	echo "Host kernel: $(uname -sr)"
+	if [ "$(uname -s)" = Linux ]; then
+		sysctl fs.inotify.max_user_instances fs.inotify.max_user_watches || true
+	fi
+	"${k[@]}" get nodes -o wide || true
+	"${k[@]}" describe nodes | grep -A 12 '^Allocated resources' || true
+	"${k[@]}" get pods -A -o wide || true
+	"${k[@]}" get pods -A -o jsonpath='{range .items[*]}{.metadata.namespace} {.metadata.name} {.status.phase} {.status.containerStatuses[*].ready}{"\n"}{end}' |
+		awk '$3 != "Succeeded" && ($3 != "Running" || / false/) { print $1, $2 }' |
+		while read -r ns name; do
+			echo "--- Pod $ns/$name"
+			"${k[@]}" -n "$ns" describe pod "$name" | sed -n '/^Events:/,$p' || true
+			"${k[@]}" -n "$ns" logs "$name" --all-containers --prefix --tail=40 || true
+			"${k[@]}" -n "$ns" logs "$name" --all-containers --prefix --tail=40 --previous 2>/dev/null || true
+		done
+}
+
 if [ "$FAILED" -ne 0 ]; then
+	diagnose 2>&1 | tee "$LOG_DIR/diagnostics.log"
 	echo "=== E2E of exam $NUM FAILED. Logs: $LOG_DIR" >&2
 	exit 1
 fi
