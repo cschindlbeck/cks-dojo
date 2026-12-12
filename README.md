@@ -96,7 +96,9 @@ setup (with a fallback for the docker driver) or `./cks-dojo.sh 3 recreate`
 repairs it. Question 7 of exam 3 leaves a weak sshd configuration on
 `cks-dojo-m02` (root login and password login on) until the exam 3 setup runs
 again. With the docker driver, the SSH port of the node is bound to 127.0.0.1
-only.
+only. On Linux, the host can also reach the node IP
+(`minikube -p cks-dojo ip -n cks-dojo-m02`) directly, so every local user can
+reach this sshd.
 
 Exam 4 makes these node changes: it starts the Docker daemon on
 `cks-dojo-m02` (Kubernetes keeps using containerd), sets mode 644 on
@@ -265,6 +267,8 @@ real exam. The timer text matches. The bar look comes from screenshots.
 
 - Targets multi-node minikube + Calico only (see PREREQUISITES.md). Other
   cluster targets aren't supported yet.
+- Runs on macOS and Linux (Debian, Ubuntu, Fedora). Windows and WSL2 are not
+  supported.
 - No AppArmor questions - seccomp is used instead, since it works identically
   across all supported hosts (see PREREQUISITES.md for why).
 - Shells do not survive a restart of the UI server. After a minikube restart,
@@ -283,6 +287,14 @@ real exam. The timer text matches. The bar look comes from screenshots.
 | `make test`  | Go tests with the race detector, and the JS logic tests               |
 | `make build` | Builds `bin/cks-dojo-ui`                                              |
 | `make fmt`   | Rewrites shell, Go and JS files in place                              |
+
+`scripts/e2e.sh <n>` checks one exam end to end on the `cks-dojo` cluster:
+`recreate` (or `setup --reset` with `--keep-cluster`), scoring of the unsolved
+exam, and a start of the exam UI server. It deletes the answer files in
+`exam/course/` and discards the exam session. The workflow
+`.github/workflows/e2e-linux.yml` runs it for every exam on Ubuntu 24.04, for
+pull requests that change `cks-dojo.sh`, `exams/`, `scripts/` or `ui/`, and on
+demand.
 
 Tools: Go (see `ui/go.mod`), `shellcheck`, `shfmt`, `golangci-lint` v2.15.0, and
 Node for `npx` Biome. The JS tests need Node 22.7 or later.
@@ -335,4 +347,6 @@ Run them after a change to the UI or to `cks-dojo.sh`.
 13. **Your kubeconfig.** In a normal terminal, `kubectl config
     current-context` is the same as before the exam.
 
-Steps 4 and 10, and a browser run on Linux, have not been checked yet.
+Steps 4 and 10, and a browser run on Linux, have not been checked yet. On
+Linux, the e2e workflow covers setup, scoring and the start of the server, but
+no browser.
