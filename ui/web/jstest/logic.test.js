@@ -6,6 +6,7 @@ import { describe, test } from "node:test";
 import {
 	alertsCrossed,
 	alertText,
+	clipboardText,
 	endDialogLines,
 	endSummary,
 	neighbors,
@@ -313,6 +314,24 @@ describe("resultSummary", () => {
 			resultSummary({ total: 0, max: 0, threshold: 0, passed: false }, 67)
 				.verdict,
 			"FAIL (0% / 67%)",
+		);
+	});
+});
+
+describe("clipboardText", () => {
+	test("drops the trailing newlines of a code block", () => {
+		assert.equal(clipboardText("kubectl get pods\n"), "kubectl get pods");
+		assert.equal(clipboardText("line 1\nline 2\n\n"), "line 1\nline 2");
+	});
+
+	test("keeps the text of inline code as is", () => {
+		assert.equal(
+			clipboardText("minikube ssh -p cks-dojo -n <node>"),
+			"minikube ssh -p cks-dojo -n <node>",
+		);
+		assert.equal(
+			clipboardText("-----BEGIN CERTIFICATE-----"),
+			"-----BEGIN CERTIFICATE-----",
 		);
 	});
 });

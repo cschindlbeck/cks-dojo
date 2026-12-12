@@ -1,6 +1,6 @@
 // Pure UI logic without DOM access: timer text and bar, time alerts, the
-// lists of the end dialog, question navigation, the result view choice and
-// the terminal input filter.
+// lists of the end dialog, question navigation, the result view choice, the
+// terminal input filter and the text of the copy buttons.
 // Tests: ui/web/jstest/logic.test.js (make test-js).
 
 const MINUTE_MS = 60000;
@@ -162,4 +162,11 @@ export function resultSummary(result, passingPercentage) {
 // keystrokes, so all its output is such an answer.
 export function shouldForwardInput({ replaying, hidden }) {
 	return !replaying && !hidden;
+}
+
+// clipboardText is the text that a copy button puts on the clipboard. A code
+// block ends with a newline; without it, a paste into the terminal does not
+// run the last line at once.
+export function clipboardText(text) {
+	return text.replace(/\n+$/, "");
 }

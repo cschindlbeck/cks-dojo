@@ -3,6 +3,7 @@
 // questions. result.js fills the result view.
 
 import { post } from "./api.js";
+import { addCopyButtons } from "./copy.js";
 import { bindMenu, showNotice } from "./dialogs.js";
 import { neighbors, pointsText, questionMeta, resultView } from "./logic.js";
 import { store } from "./main.js";
@@ -146,6 +147,7 @@ function renderQuestion(state) {
 			a.target = "_blank";
 			a.rel = "noopener noreferrer";
 		}
+		addCopyButtons(el.body);
 		el.panel.scrollTop = 0;
 	}
 	el.flag.checked = (state.flagged ?? []).includes(shownQuestion);

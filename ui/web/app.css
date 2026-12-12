@@ -630,7 +630,9 @@ a.menu-item {
 	color: var(--color-text-muted);
 }
 
+/* Positioned for the inline copy buttons, see .copyable-inline. */
 .question-body {
+	position: relative;
 	overflow-wrap: break-word;
 }
 
@@ -648,6 +650,79 @@ a.menu-item {
 	border-radius: 3px;
 	background: var(--color-code-bg);
 	font-size: 0.9em;
+}
+
+/* Copy buttons, see copy.js. A hidden button stays focusable. */
+.copy-button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 18px;
+	height: 18px;
+	padding: 0;
+	border: 1px solid var(--color-border);
+	border-radius: 3px;
+	background: var(--color-surface);
+	color: var(--color-text-muted);
+	cursor: pointer;
+	opacity: 0;
+	pointer-events: none;
+	user-select: none;
+	transition: opacity 0.1s;
+}
+
+.copy-button svg {
+	width: 12px;
+	height: 12px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.5;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+.copyable-block {
+	position: relative;
+}
+
+.copyable-block > .copy-button {
+	position: absolute;
+	top: 6px;
+	right: 6px;
+	width: 24px;
+	height: 24px;
+	border-radius: 4px;
+}
+
+.copyable-block > .copy-button svg {
+	width: 14px;
+	height: 14px;
+}
+
+/* Without offsets the button sits right after the code, also when the code
+   wraps, and takes no room in the line. The span is not positioned, so the
+   button belongs to .question-body: a table scrolls and clips only its own
+   content. 18px fit into the 20px padding of .question-panel. */
+.copyable-inline > .copy-button {
+	position: absolute;
+	z-index: 1;
+	margin-top: 2px;
+}
+
+.copyable:hover > .copy-button,
+.copy-button:focus-visible,
+.copy-button.is-copied {
+	opacity: 1;
+	pointer-events: auto;
+}
+
+.copy-button:hover {
+	background: var(--color-button-hover-bg);
+	color: var(--color-text);
+}
+
+.copy-button.is-copied {
+	color: var(--color-pass);
 }
 
 .question-body table {
