@@ -89,7 +89,7 @@ The worker node `cks-dojo-m02` runs a Docker daemon. Kubernetes uses
 containerd directly, so Docker changes do not affect the Pods. Open a root
 shell on the node: `minikube ssh -p cks-dojo -n cks-dojo-m02`, then `sudo -i`.
 
-1. Configure the Docker daemon in `/etc/docker/daemon.json`:
+1. Create the file `/etc/docker/daemon.json` to configure the Docker daemon:
    - Containers on the default bridge network cannot talk to each other.
    - Processes in containers cannot gain new privileges. This is the default
      for all containers.
