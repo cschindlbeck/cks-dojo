@@ -81,7 +81,7 @@ Do not change other files. All Pods in `kube-system` must keep running.
 | **CKS Domain**      | System Hardening                                     |
 | **CKS Weight**      | 10%                                                  |
 | **Node**            | `cks-dojo-m02`                                       |
-| **File to change**  | `/etc/docker/daemon.json` on `cks-dojo-m02`          |
+| **File to create**  | `/etc/docker/daemon.json` on `cks-dojo-m02`          |
 
 ### Task
 
