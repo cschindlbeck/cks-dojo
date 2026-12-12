@@ -1,0 +1,71 @@
+name: E2E Linux
+
+# Runs setup, scoring and the exam UI server of each exam on a real
+# minikube cluster on Linux (scripts/e2e.sh). Slow, so only for changes
+# that can break it, or on demand.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - cks-dojo.sh
+      - exams/**
+      - scripts/**
+      - ui/**
+      - .github/workflows/e2e-linux.yml
+
+permissions:
+  contents: read
+
+env:
+  TRIVY_VERSION: 0.77.0
+  TRIVY_SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+  KUBE_LINTER_VERSION: v0.8.3
+  KUBE_LINTER_SHA256: 618d299a3e2839c8ca9d86fce0db617be0fba41f0fecbbbfb7fbf1c04299fae1
+
+jobs:
+  e2e:
+    strategy:
+      fail-fast: false
+      matrix:
+        exam: [1, 2, 3, 4]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: ui/go.mod
+      # kubectl, minikube, helm, jq, openssl and Docker come with the runner
+      # image. trivy and kube-linter do not: install pinned releases and
+      # check their SHA-256.
+      - name: Install trivy and kube-linter
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          cd "$RUNNER_TEMP"
+          curl -fsSLo trivy.tar.gz "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          echo "${TRIVY_SHA256}  trivy.tar.gz" | sha256sum -c -
+          tar -xzf trivy.tar.gz -C bin trivy
+          curl -fsSLo bin/kube-linter "https://github.com/stackrox/kube-linter/releases/download/${KUBE_LINTER_VERSION}/kube-linter-linux"
+          echo "${KUBE_LINTER_SHA256}  bin/kube-linter" | sha256sum -c -
+          chmod +x bin/kube-linter
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Install bash-completion
+        run: sudo apt-get install -y --no-install-recommends bash-completion
+      - name: Tool versions
+        run: |
+          minikube version
+          kubectl version --client
+          helm version --short
+          trivy --version
+          kube-linter version
+          docker version --format '{{.Server.Version}}'
+      - name: E2E exam ${{ matrix.exam }}
+        env:
+          E2E_LOG_DIR: ${{ runner.temp }}/e2e
+        run: scripts/e2e.sh ${{ matrix.exam }}
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-exam-${{ matrix.exam }}
+          path: ${{ runner.temp }}/e2e
