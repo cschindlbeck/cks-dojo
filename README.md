@@ -292,9 +292,9 @@ real exam. The timer text matches. The bar look comes from screenshots.
 `recreate` (or `setup --reset` with `--keep-cluster`), scoring of the unsolved
 exam, and a start of the exam UI server. It deletes the answer files in
 `exam/course/` and discards the exam session. The workflow
-`.github/workflows/e2e-linux.yml` runs it for every exam on Ubuntu 24.04, for
-pull requests that change `cks-dojo.sh`, `exams/`, `scripts/` or `ui/`, and on
-demand.
+`.github/workflows/e2e-linux.yml` runs it for every exam on Ubuntu 24.04. It is
+expensive, so it runs only after CI passed for a push to `main`, or on demand
+(`gh workflow run e2e-linux.yml`).
 
 Tools: Go (see `ui/go.mod`), `shellcheck`, `shfmt`, `golangci-lint` v2.15.0, and
 Node for `npx` Biome. The JS tests need Node 22.7 or later.

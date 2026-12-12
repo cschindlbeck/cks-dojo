@@ -1,17 +1,14 @@
 name: E2E Linux
 
 # Runs setup, scoring and the exam UI server of each exam on a real
-# minikube cluster on Linux (scripts/e2e.sh). Slow, so only for changes
-# that can break it, or on demand.
+# minikube cluster on Linux (scripts/e2e.sh). Expensive, so it runs only
+# after CI passed for a push to main, or on demand.
 on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
-  pull_request:
-    paths:
-      - cks-dojo.sh
-      - exams/**
-      - scripts/**
-      - ui/**
-      - .github/workflows/e2e-linux.yml
 
 permissions:
   contents: read
@@ -24,6 +21,11 @@ env:
 
 jobs:
   e2e:
+    # The branch filter alone also matches a fork branch named main.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push')
     strategy:
       fail-fast: false
       matrix:
@@ -32,6 +34,9 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The commit that CI checked, not a newer one on main.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: ui/go.mod
