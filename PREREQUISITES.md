@@ -114,6 +114,12 @@ The exams expect containerd as the container runtime. Do not remove
 `--container-runtime=containerd`: without it, minikube selects the runtime
 itself.
 
+You can also skip this step. Setup checks the profile first. If it does not
+exist or does not run, setup stops and prints the command to fix it. The menu
+(`./cks-dojo.sh` without arguments) offers to create or start the profile.
+Setup also stops if the worker node `cks-dojo-m02` or Calico is missing. Then
+run `./cks-dojo.sh 1 recreate`.
+
 Like the hosts of the real exam, both nodes get `vim`, and `kubectl` with the
 `k` alias and bash completion, for root and for the `minikube ssh` user. The
 node image has only a minimal `vi` and no bash-completion. On the first `setup`

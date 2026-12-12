@@ -86,3 +86,97 @@ Error: the kube-apiserver of '$MINIKUBE_PROFILE' is not reachable.
 MSG
 	return 1
 }
+
+# cluster_state prints one of: no-minikube, no-kubectl, missing, stopped,
+# paused, misconfigured, running. It asks only about the control-plane node:
+# the host state comes from the driver, so a broken sshd on the worker node
+# (exam 3) does not change the result. minikube exits with 85 when the profile
+# does not exist. misconfigured: the kubeconfig points to an old API server
+# address, for example after a start with another KUBECONFIG.
+cluster_state() {
+	local profile="$1" out rc=0
+	if ! command -v minikube >/dev/null 2>&1; then
+		echo no-minikube
+		return 0
+	fi
+	if ! command -v kubectl >/dev/null 2>&1; then
+		echo no-kubectl
+		return 0
+	fi
+	out=$(minikube status -p "$profile" -n "$profile" --format '{{.Host}} {{.APIServer}} {{.Kubeconfig}}' 2>/dev/null) || rc=$?
+	if [ "$rc" -eq 85 ]; then
+		echo missing
+		return 0
+	fi
+	case "$out" in
+	"Running Paused"*) echo paused ;;
+	Running*Misconfigured*) echo misconfigured ;;
+	Running*) echo running ;;
+	*) echo stopped ;;
+	esac
+}
+
+# require_cluster stops the setup early, with the command that fixes the
+# problem, when the cluster is missing, not running or does not fit the exams.
+require_cluster() {
+	local p="$MINIKUBE_PROFILE" n="${EXAM_ID#cks-simulation}" contexts
+	case "$(cluster_state "$p")" in
+	no-minikube | no-kubectl)
+		echo "Error: minikube and kubectl must be installed. See PREREQUISITES.md." >&2
+		return 1
+		;;
+	missing)
+		cat >&2 <<MSG
+Error: the minikube profile '$p' does not exist.
+  Create it (this takes several minutes):
+    minikube start -p $p ${MINIKUBE_START_ARGS[*]}
+  Or run ./cks-dojo.sh without arguments. The menu offers to create it.
+MSG
+		return 1
+		;;
+	stopped)
+		cat >&2 <<MSG
+Error: the minikube profile '$p' is not running.
+  Start it: minikube start -p $p
+MSG
+		return 1
+		;;
+	paused)
+		cat >&2 <<MSG
+Error: the minikube profile '$p' is paused.
+  Unpause it: minikube unpause -p $p
+MSG
+		return 1
+		;;
+	misconfigured)
+		cat >&2 <<MSG
+Error: your kubeconfig has an old address for the kube-apiserver of '$p'.
+  Update it: minikube update-context -p $p
+MSG
+		return 1
+		;;
+	esac
+	contexts=$(kubectl config get-contexts -o name 2>/dev/null || true)
+	if ! grep -qxF "$p" <<<"$contexts"; then
+		cat >&2 <<MSG
+Error: your kubeconfig has no context '$p'.
+  Add it: minikube update-context -p $p
+MSG
+		return 1
+	fi
+	require_api_server || return 1
+	if ! kubectl --context "$p" get node "${p}-m02" -o name >/dev/null 2>&1; then
+		cat >&2 <<MSG
+Error: the cluster has no worker node '${p}-m02'. The exams need 2 nodes.
+  Create the cluster again: ./cks-dojo.sh $n recreate
+MSG
+		return 1
+	fi
+	if ! kubectl --context "$p" -n kube-system get ds calico-node -o name >/dev/null 2>&1; then
+		cat >&2 <<MSG
+Error: the cluster has no Calico (DaemonSet kube-system/calico-node). NetworkPolicies need it.
+  Create the cluster again: ./cks-dojo.sh $n recreate
+MSG
+		return 1
+	fi
+}

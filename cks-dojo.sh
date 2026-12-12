@@ -186,11 +186,12 @@ run_action() {
 	run_command "$REPO_ROOT/cks-dojo.sh" "$@"
 }
 
-# Checks the minikube profile of the selected exam. If it is missing or
-# stopped, offers to create or start it. Returns 1 if the caller must go back
-# to the menu.
+# ensure_cluster <exam-number> <start|score> checks the minikube profile of
+# the exam. If it is stopped, offers to start it. If it is missing, offers to
+# create it (start only: a new cluster has nothing to score). Returns 1 if the
+# caller must go back to the menu.
 ensure_cluster() {
-	local conf="$REPO_ROOT/exams/cks-simulation${SELECTED_NUM}/exam.conf" profile args=()
+	local conf="$REPO_ROOT/exams/cks-simulation${1}/exam.conf" mode="$2" profile args=()
 	profile="$(source "$conf" && echo "$MINIKUBE_PROFILE")"
 	IFS=' ' read -r -a args < <(source "$conf" && echo "${MINIKUBE_START_ARGS[*]}")
 	case "$(cluster_state "$profile")" in
@@ -200,6 +201,10 @@ ensure_cluster() {
 		;;
 	missing)
 		echo -e "${YELLOW}The minikube profile '$profile' does not exist.${NC}"
+		if [ "$mode" = score ]; then
+			echo "There is nothing to score. Start a test exam first."
+			return 1
+		fi
 		echo "Command: minikube start -p $profile ${args[*]}"
 		echo
 		if ! confirm "Create it now? It takes several minutes."; then
@@ -260,10 +265,6 @@ start_exam() {
 	local files state rest num mode minutes key strict=""
 	select_exam "Start a test exam" || return 0
 	action_heading "Start a test exam"
-	ensure_cluster || {
-		pause
-		return 0
-	}
 	build_ui || {
 		pause
 		return 0
@@ -310,6 +311,10 @@ start_exam() {
 					invalid_choice "$key"
 					continue
 				}
+				ensure_cluster "$num" start || {
+					pause
+					return 0
+				}
 				run_action "$num" exam
 				pause
 				return 0
@@ -335,9 +340,13 @@ start_exam() {
 		;;
 	esac
 
-	# All questions come before the first action. IN_ACTION is still false
-	# here (a resume prompt runs no action), so Ctrl-C at a question ends the
-	# TUI as at the main menu.
+	ensure_cluster "$SELECTED_NUM" start || {
+		pause
+		return 0
+	}
+	# The questions below come before the next action. IN_ACTION is false here
+	# (a resume prompt runs no action, and ensure_cluster resets it), so Ctrl-C
+	# at a question ends the TUI as at the main menu.
 	if confirm "Strict mode (no pause, result hidden until you ask)?"; then
 		strict="--strict"
 	fi
@@ -359,7 +368,7 @@ start_exam() {
 score_exam() {
 	select_exam "Score an exam" || return 0
 	action_heading "Score an exam"
-	ensure_cluster || {
+	ensure_cluster "$SELECTED_NUM" score || {
 		pause
 		return 0
 	}
