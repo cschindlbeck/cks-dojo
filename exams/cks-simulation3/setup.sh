@@ -68,9 +68,12 @@ seed_template() {
 	fi
 }
 
-# Prints n random characters from a character set.
+# Prints n random characters from a character set. No pipe closes early, so
+# it works also where SIGPIPE is ignored (GitHub Actions).
 rand_chars() {
-	LC_ALL=C tr -dc "$1" </dev/urandom | head -c "$2"
+	local s
+	s=$(head -c 4096 /dev/urandom | LC_ALL=C tr -dc "$1")
+	printf '%s' "${s:0:$2}"
 }
 
 RESET=false
@@ -85,7 +88,7 @@ for arg in "$@"; do
 done
 
 echo "Setting up $EXAM_NAME on minikube profile '$MINIKUBE_PROFILE'..."
-require_api_server
+require_cluster
 
 for ns in "${EXAM_NAMESPACES[@]}"; do
 	"${KCTL[@]}" create namespace "$ns" --dry-run=client -o yaml | "${KCTL[@]}" apply -f -

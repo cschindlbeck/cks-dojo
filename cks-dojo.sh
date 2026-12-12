@@ -3,6 +3,7 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$REPO_ROOT/scripts/lib/seeded.sh"
+source "$REPO_ROOT/scripts/lib/nodes.sh"
 
 usage() {
 	echo "Usage: $0 [<exam-number> <setup [--reset]|score|recreate [--yes]|exam [--strict] [--new] [--port <port>] [--no-open] [--duration <minutes>]>]"
@@ -163,21 +164,67 @@ action_heading() {
 	echo -e "${BOLD}$1: ${SELECTED_NAME}${NC}\n"
 }
 
-# Runs this script with arguments in a child process, so a failing or
-# interrupted action returns to the menu instead of ending the TUI.
+# Runs a command in a child process, so a failing or interrupted action
+# returns to the menu instead of ending the TUI.
 # Always returns 0 (the script runs with set -e). The exit code of the action
 # is in ACTION_RC.
 ACTION_RC=0
-run_action() {
+run_command() {
 	local rc=0
 	IN_ACTION=true
-	"$REPO_ROOT/cks-dojo.sh" "$@" || rc=$?
+	"$@" || rc=$?
 	ACTION_RC=$rc
 	if [ "$rc" -eq 130 ]; then
 		echo -e "\n${YELLOW}Action interrupted.${NC}"
 	elif [ "$rc" -ne 0 ]; then
 		echo -e "\n${RED}Action failed (exit code $rc).${NC}"
 	fi
+}
+
+# Runs this script with arguments, see run_command.
+run_action() {
+	run_command "$REPO_ROOT/cks-dojo.sh" "$@"
+}
+
+# Checks the minikube profile of the selected exam. If it is missing or
+# stopped, offers to create or start it. Returns 1 if the caller must go back
+# to the menu.
+ensure_cluster() {
+	local conf="$REPO_ROOT/exams/cks-simulation${SELECTED_NUM}/exam.conf" profile args=()
+	profile="$(source "$conf" && echo "$MINIKUBE_PROFILE")"
+	IFS=' ' read -r -a args < <(source "$conf" && echo "${MINIKUBE_START_ARGS[*]}")
+	case "$(cluster_state "$profile")" in
+	no-minikube | no-kubectl)
+		echo -e "${RED}Error: minikube and kubectl must be installed. See PREREQUISITES.md.${NC}"
+		return 1
+		;;
+	missing)
+		echo -e "${YELLOW}The minikube profile '$profile' does not exist.${NC}"
+		echo "Command: minikube start -p $profile ${args[*]}"
+		echo
+		if ! confirm "Create it now? It takes several minutes."; then
+			echo -e "\nCancelled."
+			return 1
+		fi
+		run_command minikube start -p "$profile" "${args[@]}"
+		;;
+	stopped)
+		echo -e "${YELLOW}The minikube profile '$profile' is not running.${NC}"
+		echo
+		if ! confirm "Start it now?"; then
+			echo -e "\nCancelled."
+			return 1
+		fi
+		run_command minikube start -p "$profile"
+		;;
+	*) return 0 ;;
+	esac
+	[ "$ACTION_RC" -eq 0 ] || return 1
+	run_command kubectl --context "$profile" wait --for=condition=Ready nodes --all --timeout=300s
+	[ "$ACTION_RC" -eq 0 ] || return 1
+	# The questions of start_exam follow. Ctrl-C there ends the TUI again.
+	IN_ACTION=false
+	echo
 }
 
 count_answer_files() {
@@ -198,7 +245,7 @@ count_answer_files() {
 # Returns 1 when a build is necessary and Go is missing.
 build_ui() {
 	local bin="$REPO_ROOT/bin/cks-dojo-ui"
-	if [ -f "$bin" ] && [ -z "$(find "$REPO_ROOT/ui" -type f -newer "$bin" | head -1)" ]; then
+	if [ -f "$bin" ] && [ -z "$(find "$REPO_ROOT/ui" -type f -newer "$bin" -print -quit)" ]; then
 		return 0
 	fi
 	if ! command -v go >/dev/null 2>&1; then
@@ -213,6 +260,10 @@ start_exam() {
 	local files state rest num mode minutes key strict=""
 	select_exam "Start a test exam" || return 0
 	action_heading "Start a test exam"
+	ensure_cluster || {
+		pause
+		return 0
+	}
 	build_ui || {
 		pause
 		return 0
@@ -308,6 +359,10 @@ start_exam() {
 score_exam() {
 	select_exam "Score an exam" || return 0
 	action_heading "Score an exam"
+	ensure_cluster || {
+		pause
+		return 0
+	}
 	run_action "$SELECTED_NUM" score
 	pause
 }
