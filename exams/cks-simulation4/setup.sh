@@ -243,8 +243,11 @@ WAIT_DEPLOYS+=(reporting/report-ui)
 # Only the CRD is installed, so the API server validates the policies. Cilium
 # does not run and enforces nothing.
 if ! "${KCTL[@]}" get crd ciliumnetworkpolicies.cilium.io >/dev/null 2>&1; then
-	"${KCTL[@]}" apply --server-side -f "$CILIUM_CRD_URL" >/dev/null ||
-		WARNINGS+=("Questions 7 and 8: could not install the CiliumNetworkPolicy CRD from $CILIUM_CRD_URL")
+	# A new CRD is served only when it is Established.
+	{
+		"${KCTL[@]}" apply --server-side -f "$CILIUM_CRD_URL" >/dev/null &&
+			"${KCTL[@]}" wait --for=condition=Established crd/ciliumnetworkpolicies.cilium.io --timeout=60s >/dev/null
+	} || WARNINGS+=("Questions 7 and 8: could not install the CiliumNetworkPolicy CRD from $CILIUM_CRD_URL")
 fi
 if "${KCTL[@]}" get crd ciliumnetworkpolicies.cilium.io >/dev/null 2>&1; then
 	for ns in edge ledger ledger-api legacy-zone; do
