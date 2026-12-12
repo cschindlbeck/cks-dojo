@@ -245,16 +245,26 @@ WAIT_DEPLOYS+=(reporting/report-ui)
 # Only the CRD is installed, so the API server validates the policies. Cilium
 # does not run and enforces nothing.
 if ! "${KCTL[@]}" get crd ciliumnetworkpolicies.cilium.io >/dev/null 2>&1; then
-	# A new CRD is served only when it is Established.
-	{
-		"${KCTL[@]}" apply --server-side -f "$CILIUM_CRD_URL" >/dev/null &&
-			"${KCTL[@]}" wait --for=condition=Established crd/ciliumnetworkpolicies.cilium.io --timeout=60s >/dev/null
-	} || WARNINGS+=("Questions 7 and 8: could not install the CiliumNetworkPolicy CRD from $CILIUM_CRD_URL")
+	"${KCTL[@]}" apply --server-side -f "$CILIUM_CRD_URL" >/dev/null || true
 fi
+# A new CRD is not served at once. kubectl wait cannot bridge this: it fails
+# while the CRD has no status conditions yet.
+cnp_served=false
 if "${KCTL[@]}" get crd ciliumnetworkpolicies.cilium.io >/dev/null 2>&1; then
+	for _ in $(seq 1 60); do
+		if "${KCTL[@]}" get ciliumnetworkpolicies.cilium.io -A -o name >/dev/null 2>&1; then
+			cnp_served=true
+			break
+		fi
+		sleep 1
+	done
+fi
+if [ "$cnp_served" = true ]; then
 	for ns in edge ledger ledger-api legacy-zone; do
 		"${KCTL[@]}" -n "$ns" delete ciliumnetworkpolicies.cilium.io --all --ignore-not-found
 	done
+else
+	WARNINGS+=("Questions 7 and 8: could not install the CiliumNetworkPolicy CRD from $CILIUM_CRD_URL")
 fi
 restore_seed "$SEED/q07-edge.yaml"
 restore_seed "$SEED/q08-ledger.yaml"
