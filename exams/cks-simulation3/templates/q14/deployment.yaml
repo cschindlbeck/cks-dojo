@@ -1,0 +1,24 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lint-demo
+  namespace: lint-lab
+  labels:
+    app: lint-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: lint-demo
+  template:
+    metadata:
+      labels:
+        app: lint-demo
+    spec:
+      containers:
+        - name: web
+          image: nginx:latest
+          ports:
+            - containerPort: 80
+          securityContext:
+            allowPrivilegeEscalation: true

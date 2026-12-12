@@ -1,0 +1,10 @@
+[Unit]
+Description=CKS telemetry agent
+After=network.target
+
+[Service]
+ExecStart=/usr/local/bin/cks-telemetry TCP-LISTEN:9999,fork,reuseaddr EXEC:/bin/cat
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

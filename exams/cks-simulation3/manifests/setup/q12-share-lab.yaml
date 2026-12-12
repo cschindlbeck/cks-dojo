@@ -1,0 +1,33 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: report-gen
+  namespace: share-lab
+  labels:
+    app: report-gen
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: report-gen
+  template:
+    metadata:
+      labels:
+        app: report-gen
+    spec:
+      containers:
+        - name: writer
+          image: busybox:1.36
+          command: ["sh", "-c", "while true; do date > /data/report.txt; sleep 10; done"]
+          volumeMounts:
+            - name: shared
+              mountPath: /data
+        - name: reader
+          image: busybox:1.36
+          command: ["sh", "-c", "while true; do cat /data/report.txt; sleep 10; done"]
+          volumeMounts:
+            - name: shared
+              mountPath: /data
+      volumes:
+        - name: shared
+          emptyDir: {}

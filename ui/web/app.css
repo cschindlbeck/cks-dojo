@@ -1,0 +1,893 @@
+/* Exam UI layout. Colors live here only; terminals.js reads the terminal
+   colors and the monospace font from these properties. */
+
+:root {
+	--color-page: #eef0f3;
+	--color-surface: #ffffff;
+	--color-border: #c9ced6;
+	--color-text: #1f2633;
+	--color-text-muted: #5a6372;
+	--color-accent: #2a5bb8;
+	--color-focus: #2f6fed;
+	--color-topbar-bg: #233046;
+	--color-topbar-text: #f1f3f7;
+	--color-splitter: #d5d9e0;
+	--color-splitter-active: #9aa4b5;
+	--color-tab-bg: #2b2f36;
+	--color-tab-text: #b8bec8;
+	--color-tab-hover-bg: #353a42;
+	--color-tab-active-bg: #1b1d21;
+	--color-tab-active-text: #ffffff;
+	--color-tab-status: #e3b341;
+	--color-terminal-bg: #1b1d21;
+	--color-terminal-fg: #e4e6ea;
+	--color-terminal-cursor: #e4e6ea;
+	--color-terminal-selection: #3f5c8a;
+	--color-button-bg: #f4f5f7;
+	--color-button-hover-bg: #e4e7ec;
+	--color-topbar-button-bg: #34445f;
+	--color-topbar-button-hover-bg: #43557a;
+	--color-primary: #2a5bb8;
+	--color-primary-text: #ffffff;
+	--color-danger: #b3261e;
+	--color-danger-text: #ffffff;
+	--color-timer-track: #3a4760;
+	--color-timer-normal: #2e7d4f;
+	--color-timer-warning: #a15c00;
+	--color-timer-critical: #b3261e;
+	--color-timer-ended: #56607a;
+	--color-timer-text: #ffffff;
+	--color-pass: #1d7a45;
+	--color-fail: #b3261e;
+	--color-flagged: #c05a00;
+	--color-code-bg: #f3f4f6;
+	--color-overlay: #171f2e; /* opaque: the question must not show through */
+	--color-notice-bg: #fff4d6;
+	--color-notice-border: #d9a520;
+	--color-menu-hover-bg: #eef2fa;
+
+	--font-ui:
+		system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+		sans-serif;
+	--font-mono:
+		ui-monospace, "SF Mono", Menlo, Monaco, "DejaVu Sans Mono", Consolas,
+		"Liberation Mono", monospace;
+
+	--topbar-height: 56px;
+	--tab-strip-height: 36px;
+	--splitter-width: 6px;
+}
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+/* These elements set display, which would override the hidden attribute. */
+.app[hidden],
+.fatal[hidden],
+.button[hidden],
+.view-switch[hidden],
+.pause-overlay[hidden],
+.connection-notice[hidden] {
+	display: none;
+}
+
+/* Visually hidden, read by screen readers. */
+.sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+html,
+body {
+	height: 100%;
+	margin: 0;
+}
+
+body {
+	background: var(--color-page);
+	color: var(--color-text);
+	font-family: var(--font-ui);
+	font-size: 15px;
+	line-height: 1.5;
+}
+
+code,
+pre,
+kbd {
+	font-family: var(--font-mono);
+}
+
+:focus-visible {
+	outline: 2px solid var(--color-focus);
+	outline-offset: 1px;
+}
+
+/* Page shell */
+
+.app {
+	display: grid;
+	grid-template-rows: var(--topbar-height) minmax(0, 1fr);
+	height: 100vh;
+}
+
+.topbar {
+	display: flex;
+	align-items: center;
+	gap: 16px;
+	padding: 0 16px;
+	background: var(--color-topbar-bg);
+	color: var(--color-topbar-text);
+}
+
+.topbar-title {
+	flex: 0 0 auto;
+	font-weight: 600;
+	white-space: nowrap;
+}
+
+.topbar-timer {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+/* Shown while the event stream to the server is lost. Not modal. */
+.connection-notice {
+	flex: 0 1 auto;
+	padding: 4px 10px;
+	border: 1px solid var(--color-notice-border);
+	border-left-width: 4px;
+	border-radius: 4px;
+	background: var(--color-notice-bg);
+	color: var(--color-text);
+	font-weight: 600;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.topbar-actions {
+	display: flex;
+	flex: 0 0 auto;
+	align-items: center;
+	gap: 8px;
+}
+
+.workspace {
+	--split: 45%;
+	display: grid;
+	grid-template-columns: var(--split) var(--splitter-width) minmax(0, 1fr);
+	min-height: 0;
+	overflow: hidden;
+}
+
+.panel {
+	min-width: 0;
+	min-height: 0;
+}
+
+.panel-left {
+	overflow: auto;
+	background: var(--color-surface);
+}
+
+.question-panel {
+	padding: 0 20px 24px;
+}
+
+.panel-right {
+	display: flex;
+	flex-direction: column;
+	background: var(--color-terminal-bg);
+}
+
+/* Splitter */
+
+.splitter {
+	background: var(--color-splitter);
+	cursor: col-resize;
+	touch-action: none;
+}
+
+.splitter:hover,
+.splitter:focus-visible,
+body.is-resizing .splitter {
+	background: var(--color-splitter-active);
+}
+
+body.is-resizing {
+	cursor: col-resize;
+	user-select: none;
+}
+
+/* Terminal tabs */
+
+.tab-strip {
+	display: flex;
+	flex: 0 0 var(--tab-strip-height);
+	align-items: stretch;
+	background: var(--color-tab-bg);
+	overflow-x: auto;
+}
+
+.tab-list {
+	display: flex;
+	align-items: stretch;
+}
+
+.tab {
+	display: flex;
+	align-items: center;
+	color: var(--color-tab-text);
+}
+
+.tab:hover {
+	background: var(--color-tab-hover-bg);
+}
+
+.tab.is-active {
+	background: var(--color-tab-active-bg);
+	color: var(--color-tab-active-text);
+}
+
+.tab-label,
+.tab-close,
+.tab-add {
+	border: 0;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	font-size: 13px;
+	cursor: pointer;
+}
+
+.tab-label {
+	height: 100%;
+	padding: 0 12px;
+	white-space: nowrap;
+}
+
+.tab-status {
+	color: var(--color-tab-status);
+	font-size: 12px;
+}
+
+.tab-close {
+	height: 100%;
+	padding: 0 10px 0 2px;
+	font-size: 16px;
+	line-height: 1;
+}
+
+.tab-close:hover {
+	color: var(--color-tab-active-text);
+}
+
+.tab-add {
+	padding: 0 14px;
+	color: var(--color-tab-text);
+	font-size: 18px;
+	line-height: 1;
+}
+
+.tab-add:hover:not(:disabled) {
+	background: var(--color-tab-hover-bg);
+	color: var(--color-tab-active-text);
+}
+
+.tab-close:disabled,
+.tab-add:disabled {
+	cursor: default;
+	opacity: 0.4;
+}
+
+/* Terminals. All views keep their size, so a hidden one still measures
+   correctly; only the active one is visible. No padding on .term-view, as
+   the fit addon reads the size of this element. */
+
+.terminal-area {
+	position: relative;
+	flex: 1 1 auto;
+	min-height: 0;
+}
+
+.term-view {
+	position: absolute;
+	inset: 6px 4px 4px 10px;
+	visibility: hidden;
+}
+
+.term-view.is-active {
+	visibility: visible;
+}
+
+/* Full-page message when the page has no session */
+
+.fatal {
+	position: fixed;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 32px;
+	background: var(--color-page);
+	color: var(--color-text);
+	font-size: 18px;
+	text-align: center;
+}
+
+/* Buttons */
+
+.button {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 5px 12px;
+	border: 1px solid var(--color-border);
+	border-radius: 4px;
+	background: var(--color-button-bg);
+	color: var(--color-text);
+	font: inherit;
+	font-size: 14px;
+	line-height: 1.4;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.button:hover:not(:disabled) {
+	background: var(--color-button-hover-bg);
+}
+
+.button:disabled {
+	cursor: default;
+	opacity: 0.5;
+}
+
+.button-primary {
+	border-color: var(--color-primary);
+	background: var(--color-primary);
+	color: var(--color-primary-text);
+}
+
+.button-primary:hover:not(:disabled) {
+	background: var(--color-primary);
+	filter: brightness(1.1);
+}
+
+.button-danger {
+	border-color: var(--color-danger);
+	background: var(--color-danger);
+	color: var(--color-danger-text);
+}
+
+.button-danger:hover:not(:disabled) {
+	background: var(--color-danger);
+	filter: brightness(1.1);
+}
+
+.button-topbar {
+	border-color: transparent;
+	background: var(--color-topbar-button-bg);
+	color: var(--color-topbar-text);
+}
+
+.button-topbar:hover:not(:disabled) {
+	background: var(--color-topbar-button-hover-bg);
+}
+
+.button-end {
+	background: var(--color-danger);
+}
+
+.button-end:hover:not(:disabled) {
+	background: var(--color-danger);
+	filter: brightness(1.1);
+}
+
+/* Top bar content */
+
+.mode-badge {
+	margin-left: 8px;
+	padding: 1px 8px;
+	border: 1px solid currentcolor;
+	border-radius: 10px;
+	font-size: 12px;
+	font-weight: 400;
+}
+
+.timer {
+	position: relative;
+	height: 28px;
+	overflow: hidden;
+	border-radius: 4px;
+	background: var(--color-timer-track);
+	color: var(--color-timer-text);
+}
+
+.timer-fill {
+	--timer-fraction: 1;
+	position: absolute;
+	inset: 0 auto 0 0;
+	width: calc(var(--timer-fraction) * 100%);
+	background: var(--color-timer-normal);
+}
+
+.timer[data-level="warning"] .timer-fill {
+	background: var(--color-timer-warning);
+}
+
+.timer[data-level="critical"] .timer-fill {
+	background: var(--color-timer-critical);
+}
+
+.timer[data-level="ended"] .timer-fill {
+	background: var(--color-timer-ended);
+}
+
+.timer-label {
+	position: relative;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	height: 100%;
+	font-size: 14px;
+	font-weight: 600;
+	white-space: nowrap;
+}
+
+.timer-cue {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 20px;
+	height: 18px;
+	padding: 0 4px;
+	border: 1px solid currentcolor;
+	border-radius: 9px;
+	font-size: 12px;
+}
+
+.timer-cue[hidden] {
+	display: none;
+}
+
+/* Popup menus (Docs, task dropdown) */
+
+.menu {
+	position: relative;
+}
+
+.menu-popup {
+	position: absolute;
+	top: calc(100% + 4px);
+	left: 0;
+	z-index: 35; /* above the pause overlay, below the notices */
+	min-width: 260px;
+	max-width: min(480px, 90vw);
+	max-height: 70vh;
+	overflow-y: auto;
+	padding: 4px 0;
+	border: 1px solid var(--color-border);
+	border-radius: 4px;
+	background: var(--color-surface);
+	color: var(--color-text);
+	box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2);
+}
+
+.menu-popup-right {
+	right: 0;
+	left: auto;
+}
+
+/* The task dropdown takes the width of its longest entry, so each entry
+   fits on one line where the window allows it. */
+.menu-popup-tasks {
+	width: max-content;
+	min-width: min(22rem, calc(100vw - 32px));
+	max-width: min(40rem, calc(100vw - 32px));
+}
+
+.menu-list {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.menu-item {
+	display: block;
+	width: 100%;
+	padding: 6px 12px;
+	border: 0;
+	background: transparent;
+	color: var(--color-text);
+	font: inherit;
+	font-size: 14px;
+	text-align: left;
+	text-decoration: none;
+	cursor: pointer;
+}
+
+.menu-item:hover,
+.menu-item:focus-visible {
+	background: var(--color-menu-hover-bg);
+}
+
+a.menu-item {
+	color: var(--color-accent);
+}
+
+.menu-note {
+	margin: 4px 0 0;
+	padding: 6px 12px 4px;
+	border-top: 1px solid var(--color-border);
+	color: var(--color-text-muted);
+	font-size: 13px;
+}
+
+/* Task dropdown entries: current and visited markers in front of the title,
+   the flag behind it. The DOM order is title first (accessible name). */
+
+.task-item {
+	display: grid;
+	grid-template-columns: 1.2em 1.4em minmax(0, 1fr) 1.4em;
+	align-items: baseline;
+}
+
+.task-item[aria-current="true"] {
+	font-weight: 600;
+}
+
+.task-text {
+	grid-row: 1;
+	grid-column: 3;
+}
+
+.task-mark {
+	grid-row: 1;
+	text-align: center;
+}
+
+.task-mark-current {
+	grid-column: 1;
+	color: var(--color-accent);
+}
+
+.task-mark-visited {
+	grid-column: 2;
+	color: var(--color-pass);
+}
+
+.task-mark-flagged {
+	grid-column: 4;
+	color: var(--color-flagged);
+}
+
+/* Left panel: navigation, question, result */
+
+.panel-nav {
+	position: sticky;
+	top: 0;
+	z-index: 10;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin: 0 -20px;
+	padding: 10px 20px;
+	border-bottom: 1px solid var(--color-border);
+	background: var(--color-surface);
+}
+
+.view-switch {
+	display: inline-flex;
+	margin-right: 8px;
+}
+
+.switch-button {
+	padding: 5px 12px;
+	border: 1px solid var(--color-border);
+	background: var(--color-button-bg);
+	color: var(--color-text);
+	font: inherit;
+	font-size: 14px;
+	cursor: pointer;
+}
+
+.switch-button:first-child {
+	border-radius: 4px 0 0 4px;
+}
+
+.switch-button:last-child {
+	border-left: 0;
+	border-radius: 0 4px 4px 0;
+}
+
+.switch-button[aria-pressed="true"] {
+	background: var(--color-primary);
+	border-color: var(--color-primary);
+	color: var(--color-primary-text);
+}
+
+.question-header {
+	margin: 16px 0 12px;
+}
+
+.question-title {
+	margin: 0;
+	font-size: 20px;
+	line-height: 1.3;
+}
+
+.question-meta {
+	margin: 4px 0 0;
+	color: var(--color-text-muted);
+}
+
+.question-body {
+	overflow-wrap: break-word;
+}
+
+.question-body pre {
+	max-width: 100%;
+	overflow-x: auto;
+	padding: 10px 12px;
+	border-radius: 4px;
+	background: var(--color-code-bg);
+	font-size: 13px;
+}
+
+.question-body :not(pre) > code {
+	padding: 1px 4px;
+	border-radius: 3px;
+	background: var(--color-code-bg);
+	font-size: 0.9em;
+}
+
+.question-body table {
+	display: block;
+	max-width: 100%;
+	overflow-x: auto;
+	border-collapse: collapse;
+}
+
+.question-body th,
+.question-body td {
+	padding: 4px 10px;
+	border: 1px solid var(--color-border);
+	text-align: left;
+}
+
+/* The metadata tables of questions.md have an empty header row. */
+.question-body thead:not(:has(th:not(:empty))) {
+	display: none;
+}
+
+.flag {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-top: 24px;
+	padding-top: 12px;
+	border-top: 1px solid var(--color-border);
+	cursor: pointer;
+}
+
+.flag:has(input:disabled) {
+	color: var(--color-text-muted);
+	cursor: default;
+}
+
+.result-view {
+	padding-top: 16px;
+}
+
+.result-status {
+	font-size: 17px;
+}
+
+.result-failed {
+	color: var(--color-fail);
+	font-weight: 600;
+}
+
+.result-note {
+	color: var(--color-text-muted);
+}
+
+.result-log {
+	max-height: 50vh;
+	overflow: auto;
+	margin-top: 16px;
+	padding: 10px 12px;
+	border-radius: 4px;
+	background: var(--color-code-bg);
+	font-size: 12px;
+	white-space: pre;
+}
+
+.result-verdict {
+	margin: 0;
+	font-size: 28px;
+}
+
+.result-verdict.is-pass {
+	color: var(--color-pass);
+}
+
+.result-verdict.is-fail {
+	color: var(--color-fail);
+}
+
+.result-total {
+	margin: 4px 0 16px;
+	color: var(--color-text-muted);
+	font-size: 13px;
+}
+
+.result-warning {
+	margin: 0 0 16px;
+	padding: 8px 12px;
+	border-left: 4px solid var(--color-flagged);
+	color: var(--color-flagged);
+	font-weight: 600;
+}
+
+.result-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 14px;
+}
+
+.result-table th,
+.result-table td {
+	padding: 6px 8px;
+	text-align: left;
+	vertical-align: top;
+}
+
+.result-table thead th {
+	border-bottom: 2px solid var(--color-border);
+}
+
+.result-table .num {
+	text-align: right;
+}
+
+.result-table .question-row th,
+.result-table .question-row td {
+	border-top: 1px solid var(--color-border);
+	font-weight: 600;
+}
+
+.criteria {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.criterion {
+	display: flex;
+	gap: 8px;
+	font-size: 13px;
+}
+
+.criterion-mark {
+	flex: 0 0 1em;
+	font-weight: 700;
+}
+
+.criterion.is-pass .criterion-mark {
+	color: var(--color-pass);
+}
+
+.criterion.is-fail .criterion-mark {
+	color: var(--color-fail);
+}
+
+/* Pause overlay: covers both panels, not the top bar. The background is
+   opaque, so neither panel is readable during a pause. */
+
+.pause-overlay {
+	position: fixed;
+	inset: var(--topbar-height) 0 0;
+	z-index: 30;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: var(--color-overlay);
+}
+
+.pause-box {
+	padding: 32px 48px;
+	border-radius: 6px;
+	background: var(--color-surface);
+	text-align: center;
+}
+
+.pause-title {
+	margin: 0 0 16px;
+	font-size: 22px;
+	font-weight: 600;
+}
+
+/* Notices: time alerts and errors, not modal. */
+
+.notices {
+	position: fixed;
+	top: calc(var(--topbar-height) + 8px);
+	right: 16px;
+	z-index: 40;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	max-width: min(420px, calc(100vw - 32px));
+}
+
+.notice {
+	display: flex;
+	align-items: flex-start;
+	gap: 12px;
+	padding: 10px 12px;
+	border: 1px solid var(--color-notice-border);
+	border-left-width: 4px;
+	border-radius: 4px;
+	background: var(--color-notice-bg);
+	color: var(--color-text);
+	box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+}
+
+.notice-text {
+	flex: 1 1 auto;
+	font-weight: 600;
+}
+
+.notice-dismiss {
+	border: 0;
+	background: transparent;
+	color: inherit;
+	font-size: 18px;
+	line-height: 1;
+	cursor: pointer;
+}
+
+/* Dialog */
+
+.dialog {
+	width: min(440px, calc(100vw - 32px));
+	padding: 20px 24px;
+	border: 1px solid var(--color-border);
+	border-radius: 6px;
+	background: var(--color-surface);
+	color: var(--color-text);
+}
+
+.dialog::backdrop {
+	background: rgba(23, 31, 46, 0.6);
+}
+
+.dialog-title {
+	margin: 0 0 12px;
+	font-size: 20px;
+}
+
+.dialog-body p {
+	margin: 0 0 6px;
+}
+
+.dialog-error {
+	color: var(--color-fail);
+}
+
+.dialog-buttons {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+	margin-top: 20px;
+}

@@ -1,0 +1,22 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nginx-immutable
+  namespace: immutable-lab
+  labels:
+    app: nginx-immutable
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: nginx-immutable
+  template:
+    metadata:
+      labels:
+        app: nginx-immutable
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.25-alpine
+          ports:
+            - containerPort: 80

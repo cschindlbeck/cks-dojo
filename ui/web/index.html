@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CKS Dojo</title>
+<link rel="stylesheet" href="/static/vendor/xterm/xterm.css">
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/vendor/xterm/xterm.js"></script>
+<script src="/static/vendor/xterm/addon-fit.js"></script>
+<script type="module" src="/static/js/main.js"></script>
+</head>
+<body>
+<div id="app" class="app">
+	<header class="topbar">
+		<div id="topbar-title" class="topbar-title">
+			<span id="exam-name"></span>
+			<span id="exam-mode" class="mode-badge"></span>
+		</div>
+		<div id="topbar-timer" class="topbar-timer">
+			<div id="timer" class="timer" data-level="normal">
+				<div id="timer-fill" class="timer-fill"></div>
+				<div class="timer-label">
+					<span id="timer-cue" class="timer-cue" aria-hidden="true"></span>
+					<span id="timer-text"></span>
+				</div>
+			</div>
+		</div>
+		<div id="connection-notice" class="connection-notice" role="status" hidden>Connection to the exam server lost. Reconnecting...</div>
+		<div id="topbar-actions" class="topbar-actions">
+			<button id="pause-button" class="button button-topbar" type="button" hidden>Pause</button>
+			<div class="menu">
+				<button id="docs-button" class="button button-topbar" type="button"
+					aria-expanded="false" aria-controls="docs-popup">Docs <span aria-hidden="true">&#9662;</span></button>
+				<div id="docs-popup" class="menu-popup menu-popup-right" hidden>
+					<ul id="docs-list" class="menu-list" aria-label="Documentation sites"></ul>
+					<p class="menu-note">The real exam allows only these sites.</p>
+				</div>
+			</div>
+			<button id="end-button" class="button button-topbar button-end" type="button" hidden>End exam</button>
+		</div>
+	</header>
+	<main id="workspace" class="workspace">
+		<section class="panel panel-left" aria-label="Question">
+			<div id="question-panel" class="question-panel">
+				<nav class="panel-nav" aria-label="Questions">
+					<div id="view-switch" class="view-switch" role="group" aria-label="View" hidden>
+						<button id="view-result" class="switch-button" type="button" aria-pressed="true">Result</button>
+						<button id="view-questions" class="switch-button" type="button" aria-pressed="false">Questions</button>
+					</div>
+					<div class="menu">
+						<button id="task-button" class="button" type="button"
+							aria-expanded="false" aria-controls="task-popup"><span id="task-label"></span> <span aria-hidden="true">&#9662;</span></button>
+						<div id="task-popup" class="menu-popup menu-popup-tasks" hidden>
+							<ul id="task-list" class="menu-list" aria-label="All questions"></ul>
+						</div>
+					</div>
+					<button id="prev-button" class="button" type="button">Previous</button>
+					<button id="next-button" class="button" type="button">Next</button>
+				</nav>
+				<article id="question-view" class="question-view">
+					<header class="question-header">
+						<h2 id="question-title" class="question-title"></h2>
+						<p id="question-meta" class="question-meta"></p>
+					</header>
+					<div id="question-body" class="question-body"></div>
+					<label class="flag">
+						<input id="flag-toggle" type="checkbox">
+						Flag this to return to later
+					</label>
+				</article>
+				<div id="result-view" class="result-view" hidden></div>
+			</div>
+		</section>
+		<div id="splitter" class="splitter" role="separator" tabindex="0"
+			aria-orientation="vertical" aria-label="Resize the panels"
+			aria-valuemin="20" aria-valuemax="80" aria-valuenow="45"></div>
+		<section class="panel panel-right" aria-label="Terminal">
+			<div class="tab-strip">
+				<div id="terminal-tabs" class="tab-list" role="group" aria-label="Terminals"></div>
+				<button id="terminal-add" class="tab-add" type="button" aria-label="Open a new terminal" title="Open a new terminal">+</button>
+			</div>
+			<div id="terminal-area" class="terminal-area"></div>
+		</section>
+	</main>
+</div>
+<div id="overlay-root">
+	<div id="pause-overlay" class="pause-overlay" hidden>
+		<div class="pause-box">
+			<p class="pause-title">Exam paused</p>
+			<button id="resume-button" class="button button-primary" type="button">Resume</button>
+		</div>
+	</div>
+	<div id="notices" class="notices"></div>
+	<dialog id="end-dialog" class="dialog" aria-labelledby="end-dialog-title">
+		<h2 id="end-dialog-title" class="dialog-title">End exam?</h2>
+		<div id="end-dialog-body" class="dialog-body"></div>
+		<p id="end-dialog-error" class="dialog-error" role="alert" hidden></p>
+		<div class="dialog-buttons">
+			<button id="end-dialog-cancel" class="button" type="button">Return to exam</button>
+			<button id="end-dialog-confirm" class="button button-danger" type="button">End exam</button>
+		</div>
+	</dialog>
+</div>
+<div id="fatal" class="fatal" role="alert" hidden></div>
+</body>
+</html>
