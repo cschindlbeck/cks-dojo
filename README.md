@@ -19,10 +19,10 @@ browser. The steps below do the same from the command line.
 
 There are four exams with different questions: `1` (CKS Simulation 1), `2`
 (CKS Simulation 2), `3` (CKS Simulation 3) and `4` (CKS Simulation 4). Exam 4
-is a drill of 16 questions in 120 minutes for weak spots: node work with
+is a drill of 17 questions in 120 minutes for weak spots: node work with
 `sudo -i`, kube-bench, Docker, Secret encoding, CiliumNetworkPolicy, Falco rule
 syntax, audit policies, Falco as a plain binary on a node, NetworkPolicies that
-must work end to end, checksums, CSRs, etcdctl and strace. The examples use exam 1. For another exam, use its
+must work end to end, checksums, CSRs, etcdctl, strace and kernel modules. The examples use exam 1. For another exam, use its
 number instead.
 
 1. Read [PREREQUISITES.md](PREREQUISITES.md) and start the cluster.
@@ -107,7 +107,8 @@ Exam 4 makes these node changes: it starts the Docker daemon on
 the user `etcd` on `cks-dojo`. It also installs the CiliumNetworkPolicy CRD
 from GitHub (Cilium itself does not run). On `cks-dojo-m02`, it copies the
 Falco binary, `/etc/falco` and `/usr/share/falco` from the Falco image, and
-installs `strace` with `apt-get` (network once). On `cks-dojo`, it copies
+installs `strace` with `apt-get` (network once), and replaces the `.conf`
+files in `/etc/modprobe.d/` (no module is loaded or unloaded). On `cks-dojo`, it copies
 `etcdctl` from the etcd image to `/usr/local/bin/` and creates
 `/opt/cks/downloads/`. The exam 4 setup resets them. The other exams ignore
 them.

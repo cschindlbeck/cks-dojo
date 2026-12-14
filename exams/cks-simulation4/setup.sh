@@ -461,6 +461,29 @@ fi
 restore_seed "$SEED/q16-night-shift.yaml"
 WAIT_DEPLOYS+=(night-shift/collector night-shift/forwarder night-shift/janitor night-shift/watchdog)
 
+# --- Question 17: kernel modules, a vendor file in /etc/modprobe.d wins for tipc ---
+# Only config files change. The node shares the kernel of the host, so no
+# module is loaded or unloaded.
+# shellcheck disable=SC2016 # expands on the node
+q17_out=$(node_run "$WORKER_NODE" '
+set -e
+sudo find /etc/modprobe.d -maxdepth 1 -name "*.conf" -delete
+printf "%s\n" "# Vendor defaults for the telco gateway" "blacklist pcspkr" "blacklist floppy" \
+	"# The SIGTRAN gateway needs TIPC. Keep it loadable." \
+	"install tipc /sbin/modprobe --ignore-install tipc" |
+	sudo tee /etc/modprobe.d/10-telco-gateway.conf >/dev/null
+echo Q17_OK
+lsmod | tail -n +2 | cut -d" " -f1') || true
+if grep -q Q17_OK <<<"$q17_out"; then
+	# Hash of the loaded modules now. Scoring also accepts this list, in case
+	# a module loads or unloads after the answer.
+	printf 'modules=%s\n' "$(hash_answer "$(awk 'f && NF; /^Q17_OK$/ { f = 1 }' <<<"$q17_out" | LC_ALL=C sort -u)")" \
+		>"$COURSE/17/.baseline"
+	mark_seeded 17/.baseline
+else
+	WARNINGS+=("Question 17: could not write /etc/modprobe.d/ on $WORKER_NODE.")
+fi
+
 # === END QUESTION SEED RESOURCES ===
 
 # Wait for the seeded workloads, so the exam starts with running Pods.

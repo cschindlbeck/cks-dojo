@@ -735,3 +735,50 @@ score_q16() {
 	Q16_SCORE=$score
 	echo "  Question 16 score: $score / 6"
 }
+
+score_q17() {
+	print_header "Question 17 | Restrict Kernel Modules (6 points)"
+	local score=0 dir="$LOCAL_EXAM_DIR/17" m
+
+	local out live
+	# shellcheck disable=SC2016 # expands on the node
+	out=$(node_run "$WORKER_NODE" 'lsmod | tail -n +2 | cut -d" " -f1; echo Q17_CONF
+sudo cat /etc/modprobe.d/cks-hardening.conf 2>/dev/null; echo Q17_EFFECTIVE
+sudo modprobe -c 2>/dev/null | grep -E "^install (dccp|rds|tipc) "; echo Q17_VENDOR
+sudo cat /etc/modprobe.d/10-telco-gateway.conf 2>/dev/null')
+	live=$(sed '/^Q17_CONF$/,$d' <<<"$out" | grep -v '^$' | LC_ALL=C sort -u)
+
+	local got base mods="false"
+	got=$({ tr -d '\r[:blank:]' <"$dir/loaded-modules"; } 2>/dev/null | grep -v '^$' | LC_ALL=C sort -u)
+	base=$(sed -n 's/^modules=//p' "$dir/.baseline" 2>/dev/null)
+	if [ -n "$got" ] && [ -n "$live" ]; then
+		if [ "$got" = "$live" ] || { [ -n "$base" ] && [ "$(hash_answer "$got")" = "$base" ]; }; then
+			mods="true"
+		fi
+	fi
+	check_criterion "exam/course/17/loaded-modules lists the loaded kernel modules of cks-dojo-m02" "$mods" &&
+		((score += 1))
+
+	local conf effective vendor bl="true" inst="true" eff="true" keep="false"
+	conf=$(sed -n '/^Q17_CONF$/,/^Q17_EFFECTIVE$/p' <<<"$out")
+	effective=$(sed -n '/^Q17_EFFECTIVE$/,/^Q17_VENDOR$/p' <<<"$out")
+	vendor=$(awk 'f; /^Q17_VENDOR$/ { f = 1 }' <<<"$out")
+	for m in dccp rds tipc; do
+		grep -qE "^[[:space:]]*blacklist[[:space:]]+${m}[[:space:]]*$" <<<"$conf" || bl="false"
+		grep -qE "^[[:space:]]*install[[:space:]]+${m}[[:space:]]+(/usr)?/bin/false[[:space:]]*$" <<<"$conf" || inst="false"
+		# modprobe uses the first install line of a module.
+		grep -E "^install ${m} " <<<"$effective" | head -n 1 |
+			grep -qE "^install ${m} (/usr)?/bin/false[[:space:]]*$" || eff="false"
+	done
+	check_criterion "/etc/modprobe.d/cks-hardening.conf blacklists dccp, rds and tipc" "$bl" && ((score += 1))
+	check_criterion "/etc/modprobe.d/cks-hardening.conf has 'install <module> /bin/false' for the three modules" \
+		"$inst" && ((score += 1))
+	check_criterion "modprobe runs /bin/false for dccp, rds and tipc (no other file wins)" "$eff" && ((score += 2))
+	# Counts only after the fix, so the unsolved exam gets no point.
+	[ "$eff" = true ] && grep -qx 'blacklist pcspkr' <<<"$vendor" && grep -qx 'blacklist floppy' <<<"$vendor" &&
+		keep="true"
+	check_criterion "The other settings in 10-telco-gateway.conf are still there" "$keep" && ((score += 1))
+
+	Q17_SCORE=$score
+	echo "  Question 17 score: $score / 6"
+}

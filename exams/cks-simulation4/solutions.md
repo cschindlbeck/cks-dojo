@@ -1,6 +1,6 @@
 # CKS Simulation 4 - Solutions
 
-This document contains the solutions for all 16 questions in CKS Simulation 4.
+This document contains the solutions for all 17 questions in CKS Simulation 4.
 All commands run from the repo root. In the exam shell, `k` is `kubectl` with
 the `cks-dojo` context.
 
@@ -881,3 +881,69 @@ strace -f -p <pid>    # watch for lines that start with kill(
   for longer.
 - The Falco rule `Signal sent in container` of Question 9 finds the same
   Pods.
+
+---
+
+## Question 17 | Restrict Kernel Modules
+
+**Solution:**
+
+```bash
+minikube ssh -p cks-dojo -n cks-dojo-m02
+sudo -i
+lsmod
+# Module                  Size  Used by
+# fakeowner             135168  -2
+# ...
+lsmod | tail -n +2 | awk '{print $1}' > /tmp/loaded-modules
+
+cat > /etc/modprobe.d/cks-hardening.conf <<'CONF'
+blacklist dccp
+install dccp /bin/false
+blacklist rds
+install rds /bin/false
+blacklist tipc
+install tipc /bin/false
+CONF
+
+for m in dccp rds tipc; do modprobe -n -v $m; done
+# install /bin/false
+# install /bin/false
+# install /sbin/modprobe --ignore-install tipc     <- another file wins
+
+grep -r tipc /etc/modprobe.d /lib/modprobe.d /usr/lib/modprobe.d /run/modprobe.d 2>/dev/null
+# /etc/modprobe.d/10-telco-gateway.conf:install tipc /sbin/modprobe --ignore-install tipc
+sed -i '/^install tipc /d' /etc/modprobe.d/10-telco-gateway.conf
+modprobe -n -v tipc
+# install /bin/false
+exit
+exit
+minikube ssh -p cks-dojo -n cks-dojo-m02 -- sudo cat /tmp/loaded-modules > ./exam/course/17/loaded-modules
+```
+
+**Explanation:**
+
+- `lsmod` shows the content of `/proc/modules` as a table. The first line is
+  the header. `lsmod | grep -w tipc` shows if one module is loaded.
+- `lsmod` does not show modules that are built into the kernel. They are in
+  `/lib/modules/$(uname -r)/modules.builtin`. A `modprobe.d` file cannot
+  block them, and `modprobe -n -v` prints nothing for them.
+- `blacklist tipc` stops only the automatic load by an alias. For example,
+  the kernel asks for `net-pf-30` when a program opens a TIPC socket.
+  `modprobe tipc` by name still loads the module.
+- `install tipc /bin/false` makes modprobe run `/bin/false` instead of
+  loading the module, so `modprobe tipc` fails too. CIS checks both:
+  `modprobe -n -v tipc` prints `install /bin/false`, and `lsmod | grep tipc`
+  prints nothing.
+- modprobe reads all `.conf` files in `/lib/modprobe.d`, `/usr/lib/modprobe.d`,
+  `/run/modprobe.d` and `/etc/modprobe.d`, sorted by file name. The first
+  `install` line of a module wins. `10-telco-gateway.conf` comes before
+  `cks-hardening.conf`. `modprobe -c | grep tipc` shows the merged
+  configuration in this order.
+- Delete only the `install tipc` line. The `blacklist` lines in the vendor
+  file must stay.
+- The configuration stops only new loads. A module that is loaded stays
+  loaded. On a real node, stop its users and run `modprobe -r tipc` (or
+  `rmmod tipc`). Also check `/etc/modules` and `/etc/modules-load.d/`, which
+  load modules by name at boot. In cks-dojo, do not unload modules: the nodes
+  share the kernel of your host.

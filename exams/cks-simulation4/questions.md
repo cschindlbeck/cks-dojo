@@ -1,12 +1,12 @@
 # CKS Simulation 4
 
-> **Total Score**: 109 points | **Passing Score**: 67% (74 points)
+> **Total Score**: 115 points | **Passing Score**: 67% (78 points)
 >
 > Duration: 120 minutes. Start the exam with ./cks-dojo.sh from the repo root. It runs the setup, opens the exam in your browser, and counts the time down.
 >
 > Solve each question under ./exam/course/N/ (mirrors the real exam's /opt/course/N/ convention).
 >
-> This exam trains weak spots: node work with `sudo -i`, kube-bench, Docker, Secret encoding, CiliumNetworkPolicy, Falco rule syntax, audit policies, Falco as a plain binary, NetworkPolicies that must work end to end, checksums, CSRs, etcdctl and strace. 16 questions in 120 minutes is the pace of the real exam.
+> This exam trains weak spots: node work with `sudo -i`, kube-bench, Docker, Secret encoding, CiliumNetworkPolicy, Falco rule syntax, audit policies, Falco as a plain binary, NetworkPolicies that must work end to end, checksums, CSRs, etcdctl, strace and kernel modules. 17 questions in 120 minutes is the pace of the real exam.
 
 ---
 
@@ -498,3 +498,36 @@ not change the other Deployments.
 
 `crictl` and `strace` are installed on the node
 (`minikube ssh -p cks-dojo -n cks-dojo-m02`, then `sudo -i`).
+
+---
+
+## Question 17 | Restrict Kernel Modules | 6 points
+
+|                     |                                                      |
+| ------------------- | ---------------------------------------------------- |
+| **Points**          | 6                                                    |
+| **CKS Domain**      | System Hardening                                     |
+| **CKS Weight**      | 10%                                                  |
+| **Node**            | `cks-dojo-m02`                                       |
+| **File to create**  | `./exam/course/17/loaded-modules`                    |
+
+### Task
+
+The CIS benchmark asks to disable the kernel modules of network protocols that
+the cluster does not use. Open a root shell on the worker node `cks-dojo-m02`:
+`minikube ssh -p cks-dojo -n cks-dojo-m02`, then `sudo -i`.
+
+1. Write the names of all kernel modules that are loaded on the node to
+   `./exam/course/17/loaded-modules`, one name per line. Write only the
+   names, no header and no other columns. To copy a file from the node, run
+   this from the repo root:
+   `minikube ssh -p cks-dojo -n cks-dojo-m02 -- sudo cat <file> > ./exam/course/17/loaded-modules`
+2. Make sure that `modprobe` cannot load the modules `dccp`, `rds` and `tipc`
+   on this node. Create the file `/etc/modprobe.d/cks-hardening.conf`. For
+   each module, add a `blacklist` line and an `install` line that runs
+   `/bin/false`.
+3. For each of the three modules, `modprobe -n -v <module>` must print
+   `install /bin/false`. Do not remove other settings in `/etc/modprobe.d/`.
+
+Do not load or unload kernel modules. The nodes of cks-dojo share the kernel
+of your host.
