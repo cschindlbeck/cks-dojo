@@ -1,12 +1,12 @@
 # CKS Simulation 4
 
-> **Total Score**: 73 points | **Passing Score**: 67% (49 points)
+> **Total Score**: 109 points | **Passing Score**: 67% (74 points)
 >
-> Duration: 75 minutes. Start the exam with ./cks-dojo.sh from the repo root. It runs the setup, opens the exam in your browser, and counts the time down.
+> Duration: 120 minutes. Start the exam with ./cks-dojo.sh from the repo root. It runs the setup, opens the exam in your browser, and counts the time down.
 >
 > Solve each question under ./exam/course/N/ (mirrors the real exam's /opt/course/N/ convention).
 >
-> This exam trains weak spots: node work with `sudo -i`, kube-bench, Docker, Secret encoding, CiliumNetworkPolicy, Falco rule syntax and audit policies. 10 questions in 75 minutes is the pace of the real exam.
+> This exam trains weak spots: node work with `sudo -i`, kube-bench, Docker, Secret encoding, CiliumNetworkPolicy, Falco rule syntax, audit policies, Falco as a plain binary, NetworkPolicies that must work end to end, checksums, CSRs, etcdctl and strace. 16 questions in 120 minutes is the pace of the real exam.
 
 ---
 
@@ -318,3 +318,183 @@ Then, on the control-plane node (`minikube ssh -p cks-dojo -n cks-dojo`, then
    - `--audit-log-maxsize=20`
 3. When kube-apiserver runs with the new policy, empty the log file. Then it
    holds only entries of the new policy.
+
+---
+
+## Question 11 | Falco on the Node | 7 points
+
+|                     |                                                      |
+| ------------------- | ---------------------------------------------------- |
+| **Points**          | 7                                                    |
+| **CKS Domain**      | Monitoring, Logging and Runtime Security             |
+| **CKS Weight**      | 20%                                                  |
+| **Node**            | `cks-dojo-m02`                                       |
+| **Namespace**       | `shipyard`                                           |
+| **File to create**  | `./exam/course/11/falco.log`                         |
+
+### Task
+
+Falco is installed on the worker node `cks-dojo-m02`. Use this Falco, not the
+Falco in the namespace `falco` from Question 9. Open a root shell on the node:
+`minikube ssh -p cks-dojo -n cks-dojo-m02`, then `sudo -i`.
+
+Some Pods in the namespace `shipyard` read the file `/etc/shadow`. The Falco
+default rule `Read sensitive file untrusted` detects this.
+
+1. Change the output of this rule on the node. The output has these fields,
+   separated by commas, with no spaces: the event time, the namespace, the Pod
+   name, the user name and the file name. Example:
+   `06:28:05.810640504,shipyard,app-6f7c9d8b5-x2kqp,root,/etc/shadow`
+   Falco can append its own fields to the output. That is OK.
+2. Run Falco for at least 30 seconds. Save the alerts of this rule for the
+   namespace `shipyard` to `./exam/course/11/falco.log`, one alert per line,
+   and no other lines. To copy a file from the node, run this from the repo
+   root: `minikube ssh -p cks-dojo -n cks-dojo-m02 -- sudo cat <file> > ./exam/course/11/falco.log`
+3. Scale the Deployments of these Pods to 0 replicas. Do not change the other
+   Deployments in `shipyard`.
+
+---
+
+## Question 12 | NetworkPolicy Egress that Must Work | 9 points
+
+|                     |                                                      |
+| ------------------- | ---------------------------------------------------- |
+| **Points**          | 9                                                    |
+| **CKS Domain**      | Cluster Setup                                        |
+| **CKS Weight**      | 15%                                                  |
+| **Namespaces**      | `atrium`, `atrium-core`, `atrium-ext`                |
+| **Resources**       | Deployments `front-v1`, `front-v2`, NetworkPolicies  |
+
+### Task
+
+The Deployments `front-v1` and `front-v2` in `atrium` call the Service `core`
+in `atrium-core` by the name `core.atrium-core`. The Service has the TCP ports
+`2000`, `3000`, `4000` and `5000`. The Service `ext` in `atrium-ext` has the
+same ports.
+
+Create NetworkPolicies in `atrium`:
+
+1. The Pods of `front-v1` can connect to `core` on port `3000`, and on no
+   other port.
+2. The Pods of `front-v2` can connect to `core` on ports `4000` and `5000`,
+   and on no other port.
+3. The Pods of `front-v1` and `front-v2` have no other egress, except DNS to
+   `kube-system` on port `53`.
+4. Other Pods in `atrium` are not affected.
+
+The connections in 1 and 2 must work. Test them from the Pods. You can change
+the Deployments in `atrium`. Do not change anything in `atrium-core`.
+
+---
+
+## Question 13 | Verify Downloaded Binaries | 3 points
+
+|                     |                                                      |
+| ------------------- | ---------------------------------------------------- |
+| **Points**          | 3                                                    |
+| **CKS Domain**      | Cluster Setup                                        |
+| **CKS Weight**      | 15%                                                  |
+| **Node**            | `cks-dojo`                                           |
+
+### Task
+
+A colleague downloaded Kubernetes binaries to `/opt/cks/downloads/` on the
+control-plane node `cks-dojo` (`minikube ssh -p cks-dojo -n cks-dojo`, then
+`sudo -i`). These are the SHA512 checksums from the release page:
+
+```text
+kube-apiserver           c5e47796824ca300774c61da1db8e88f35acbe87bbc3c6aa63041417761441ea172a5547e81c0ac5785b31ede9353902c0f2a0ac843b1583322fd992c14eba0f
+kube-controller-manager  9f0c44670deab923d455c5fd113f7e3a0f3ab10802c1430838f023228046815dc71d0ca3f41b00e18b319ac50eb7f9dcb802fed5bc29c44a06e22581e2acf41c
+kube-proxy               b5bc500f4707ff4dc0e36cf0aab000642bd782053be5cd6a115eec75025d61a3f330cfd03d151ae580c9e1afc6685f57cb8e72a76a9bed8693dcb1445e0f6f18
+kube-scheduler           1501ea1546b70a5fde34020de69d15afea82c6b40c7b7f82f46cdf332d3d2eceaaf17bdb7914cace463506917855d1af52fe626b0afd58d413b8a043f1cbdcdf
+kubelet                  f6c7ff1d66bab4bb8df027a4702e87536371c7174f582a7d25b263c9b60f6f35aa3f6167c243e3069745ae3441e2938ac04ed12729023d46ae70a4aea5f9785e
+```
+
+Delete each binary whose checksum does not match. Keep the binaries that
+match.
+
+---
+
+## Question 14 | Decode CertificateSigningRequests | 6 points
+
+|                     |                                                      |
+| ------------------- | ---------------------------------------------------- |
+| **Points**          | 6                                                    |
+| **CKS Domain**      | Cluster Hardening                                    |
+| **CKS Weight**      | 15%                                                  |
+| **Resources**       | CertificateSigningRequest `legacy-agent`             |
+| **Files to use**    | `./exam/course/14/request.csr`, `./exam/course/14/csr.yaml` |
+| **Files to create** | `./exam/course/14/legacy-agent-user`, `./exam/course/14/legacy-agent-group` |
+
+### Task
+
+1. The CertificateSigningRequest `legacy-agent` waits for approval. Write the
+   user name that it requests (the common name, `CN`) to
+   `./exam/course/14/legacy-agent-user`, and the group (the organization,
+   `O`) to `./exam/course/14/legacy-agent-group`. Write only the values. Do
+   not approve or deny the request.
+2. `./exam/course/14/request.csr` is a certificate signing request in PEM
+   format. Complete the template `./exam/course/14/csr.yaml`:
+   - The name of the CertificateSigningRequest is the common name (`CN`) of
+     the request.
+   - `spec.request` is the content of `request.csr`, base64-encoded, on one
+     line.
+3. Create the CertificateSigningRequest from `csr.yaml`. Do not approve it.
+
+---
+
+## Question 15 | Read a Secret from etcd | 5 points
+
+|                     |                                                      |
+| ------------------- | ---------------------------------------------------- |
+| **Points**          | 5                                                    |
+| **CKS Domain**      | Minimize Microservice Vulnerabilities                |
+| **CKS Weight**      | 20%                                                  |
+| **Node**            | `cks-dojo`                                           |
+| **Namespace**       | `etcd-lab4`                                          |
+| **Files to create** | `./exam/course/15/keys`, `./exam/course/15/etcd-secret`, `./exam/course/15/password` |
+
+### Task
+
+`etcdctl` is installed on the control-plane node `cks-dojo`
+(`minikube ssh -p cks-dojo -n cks-dojo`, then `sudo -i`). The kube-apiserver
+manifest shows the certificate files that a client of etcd needs.
+
+1. Write the etcd keys of all Secrets in the namespace `etcd-lab4` to
+   `./exam/course/15/keys`, one key per line.
+2. Read the Secret `db-root` in `etcd-lab4` directly from etcd. Save the
+   output of `etcdctl get` (the key and the raw value) to
+   `./exam/course/15/etcd-secret`.
+3. Write the value of the key `password` of this Secret to
+   `./exam/course/15/password`.
+
+To copy a file from the node, run this from the repo root:
+`minikube ssh -p cks-dojo -n cks-dojo -- sudo cat <file> > ./exam/course/15/<name>`
+
+If etcd encryption at rest is on (exam 1, Question 10), the raw value starts
+with `k8s:enc:` and does not show the password. Then read the password through
+the API.
+
+---
+
+## Question 16 | Find the kill System Call | 6 points
+
+|                     |                                                      |
+| ------------------- | ---------------------------------------------------- |
+| **Points**          | 6                                                    |
+| **CKS Domain**      | Monitoring, Logging and Runtime Security             |
+| **CKS Weight**      | 20%                                                  |
+| **Node**            | `cks-dojo-m02`                                       |
+| **Namespace**       | `night-shift`                                        |
+
+### Task
+
+The Pods in the namespace `night-shift` run on the worker node
+`cks-dojo-m02`. An internal policy forbids the system call `kill`. Some
+processes in these Pods use it.
+
+Find the Pods that use `kill`, and scale their Deployments to 0 replicas. Do
+not change the other Deployments.
+
+`crictl` and `strace` are installed on the node
+(`minikube ssh -p cks-dojo -n cks-dojo-m02`, then `sudo -i`).

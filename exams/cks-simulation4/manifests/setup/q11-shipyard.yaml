@@ -1,0 +1,99 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: crane
+  namespace: shipyard
+  labels:
+    app: crane
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: crane
+  template:
+    metadata:
+      labels:
+        app: crane
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: cks-dojo-m02
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: app
+          image: busybox:1.36
+          command: ["sh", "-c", "eval \"$(echo d2hpbGUgdHJ1ZTsgZG8gY2F0IC9ldGMvaG9zdG5hbWUgPi9kZXYvbnVsbDsgc2xlZXAgMzsgZG9uZQ== | base64 -d)\""]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dock
+  namespace: shipyard
+  labels:
+    app: dock
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: dock
+  template:
+    metadata:
+      labels:
+        app: dock
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: cks-dojo-m02
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: app
+          image: busybox:1.36
+          command: ["sh", "-c", "eval \"$(echo d2hpbGUgdHJ1ZTsgZG8gY2F0IC9ldGMvc2hhZG93ID4vZGV2L251bGw7IHNsZWVwIDM7IGRvbmU= | base64 -d)\""]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pilot
+  namespace: shipyard
+  labels:
+    app: pilot
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pilot
+  template:
+    metadata:
+      labels:
+        app: pilot
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: cks-dojo-m02
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: app
+          image: busybox:1.36
+          command: ["sh", "-c", "eval \"$(echo d2hpbGUgdHJ1ZTsgZG8gZGF0ZSA+L3RtcC9waWxvdC5sb2c7IHNsZWVwIDM7IGRvbmU= | base64 -d)\""]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tug
+  namespace: shipyard
+  labels:
+    app: tug
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: tug
+  template:
+    metadata:
+      labels:
+        app: tug
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: cks-dojo-m02
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: app
+          image: busybox:1.36
+          command: ["sh", "-c", "eval \"$(echo d2hpbGUgdHJ1ZTsgZG8gZ3JlcCAtcSByb290IC9ldGMvc2hhZG93OyBzbGVlcCA0OyBkb25l | base64 -d)\""]

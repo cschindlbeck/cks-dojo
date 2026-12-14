@@ -31,7 +31,7 @@ Windows and WSL2 are not supported and not tested.
   it. There is no Homebrew formula, and the Docker image is amd64 only. Install
   it with `go install github.com/controlplaneio/kubesec/v2@latest`.
 - `openssl` (exam 2: setup makes a test certificate, and question 4 needs a key and a CSR.
-  Exam 4: setup makes certificates for questions 1 and 4)
+  Exam 4: setup makes certificates for questions 1 and 4, and CSRs for question 14)
 - `jq` (used by the scoring of several questions): `brew install jq` or see https://jqlang.org/
 - `ssh-keygen` (exam 3: setup makes an SSH key). macOS has it. On Linux it is
   in the OpenSSH client package.

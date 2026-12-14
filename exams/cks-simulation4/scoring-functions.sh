@@ -504,3 +504,234 @@ print(total, bad, received)
 	Q10_SCORE=$score
 	echo "  Question 10 score: $score / 9"
 }
+
+# Prints spec.replicas of a Deployment, or nothing if it does not exist.
+deploy_replicas() {
+	"${KCTL[@]}" -n "$1" get deployment "$2" -o jsonpath='{.spec.replicas}' 2>/dev/null
+}
+
+score_q11() {
+	print_header "Question 11 | Falco on the Node (7 points)"
+	local score=0 ns="shipyard" rule="Read sensitive file untrusted"
+	local time_re='([0-9]{4}-[0-9]{2}-[0-9]{2}T)?[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?([+-][0-9]{2}:?[0-9]{2}|Z)?'
+	local line_re="${time_re},${ns},(dock|tug)-[a-z0-9]+-[a-z0-9]+,root,/etc/shadow( |$)"
+
+	local rules out_ok="false"
+	rules=$(node_run "$WORKER_NODE" 'sudo sh -c "cat /etc/falco/falco_rules.yaml /etc/falco/falco_rules.local.yaml /etc/falco/rules.d/* 2>/dev/null"')
+	falco_rule_block "$rule" <<<"$rules" | tr '\n' ' ' |
+		grep -qE '%evt\.(time|time\.iso8601|datetime),%k8s\.ns\.name,%k8s\.pod\.name,%user\.name,%fd\.name' && out_ok="true"
+	check_criterion "The rule '$rule' on cks-dojo-m02 has the new output" "$out_ok" && ((score += 1))
+
+	local lines l n=0 bad=0 dock=0 tug=0
+	lines=$({ tr -d '\r' <"$LOCAL_EXAM_DIR/11/falco.log"; } 2>/dev/null | grep -v '^[[:space:]]*$')
+	while IFS= read -r l; do
+		[ -n "$l" ] || continue
+		n=$((n + 1))
+		if grep -qE "$line_re" <<<"$l"; then
+			grep -qE ",${ns},dock-" <<<"$l" && dock=1
+			grep -qE ",${ns},tug-" <<<"$l" && tug=1
+		else
+			bad=$((bad + 1))
+		fi
+	done <<<"$lines"
+	check_criterion "exam/course/11/falco.log holds only alerts of $ns in the new format" \
+		"$([ "$n" -gt 0 ] && [ "$bad" = 0 ] && echo true || echo false)" && ((score += 2))
+	check_criterion "exam/course/11/falco.log has alerts of both Deployments that read /etc/shadow" \
+		"$([ "$dock" = 1 ] && [ "$tug" = 1 ] && echo true || echo false)" && ((score += 1))
+
+	local d scaled=0 others="false"
+	for d in dock tug; do
+		if [ "$(deploy_replicas "$ns" "$d")" = "0" ]; then
+			scaled=1
+			check_criterion "Deployment $d is scaled to 0 replicas" true && ((score += 1))
+		else
+			check_criterion "Deployment $d is scaled to 0 replicas" false
+		fi
+	done
+	# Counts only after a scale-down, so the unsolved exam gets no point.
+	[ "$scaled" = 1 ] && [ "$(deploy_rolled_out "$ns" crane)" = "true" ] &&
+		[ "$(deploy_rolled_out "$ns" pilot)" = "true" ] && others="true"
+	check_criterion "Deployments crane and pilot still run" "$others" && ((score += 1))
+
+	Q11_SCORE=$score
+	echo "  Question 11 score: $score / 7"
+}
+
+# q12_get POD URL: succeeds if the Pod in atrium gets an answer from URL.
+q12_get() {
+	"${KCTL[@]}" -n atrium exec "$1" -- wget -T 2 -qO- "$2" 2>/dev/null | grep -q .
+}
+
+# q12_label DEPLOY: prints the label core-client of the Pod template.
+q12_label() {
+	"${KCTL[@]}" -n atrium get deployment "$1" -o json 2>/dev/null |
+		jq -r '.spec.template.metadata.labels["core-client"] // ""'
+}
+
+score_q12() {
+	print_header "Question 12 | NetworkPolicy Egress that Must Work (9 points)"
+	local score=0 ns="atrium" core="http://core.atrium-core" ext="http://ext.atrium-ext"
+	local p1="" p2="" pa=""
+	[ "$(deploy_rolled_out "$ns" front-v1)" = "true" ] && p1=$(running_pod "$ns" front-v1)
+	[ "$(deploy_rolled_out "$ns" front-v2)" = "true" ] && p2=$(running_pod "$ns" front-v2)
+	[ "$(deploy_rolled_out "$ns" admin-tool)" = "true" ] && pa=$(running_pod "$ns" admin-tool)
+
+	local l1="false" l2="false"
+	[ -n "$p1" ] && [ "$(q12_label front-v1)" = "api" ] && l1="true"
+	check_criterion "The Pods of front-v1 run with the label core-client=api that atrium-core allows" "$l1" &&
+		((score += 1))
+	[ -n "$p2" ] && [ "$(q12_label front-v2)" = "stream" ] && l2="true"
+	check_criterion "The Pods of front-v2 run with the label core-client=stream that atrium-core allows" "$l2" &&
+		((score += 1))
+
+	local v1_ok="false" v1_only="false" v2_ok="false" v2_only="false" ns_only="false"
+	if [ -n "$p1" ] && q12_get "$p1" "$core:3000"; then
+		v1_ok="true"
+		! q12_get "$p1" "$core:2000" && ! q12_get "$p1" "$core:4000" && v1_only="true"
+	fi
+	check_criterion "front-v1 connects to core.atrium-core on port 3000" "$v1_ok" && ((score += 1))
+	check_criterion "front-v1 connects to core on port 3000 only (tested 2000 and 4000)" "$v1_only" && ((score += 1))
+
+	if [ -n "$p2" ] && q12_get "$p2" "$core:4000" && q12_get "$p2" "$core:5000"; then
+		v2_ok="true"
+		! q12_get "$p2" "$core:2000" && ! q12_get "$p2" "$core:3000" && v2_only="true"
+	fi
+	check_criterion "front-v2 connects to core.atrium-core on ports 4000 and 5000" "$v2_ok" && ((score += 1))
+	check_criterion "front-v2 connects to core on ports 4000 and 5000 only (tested 2000 and 3000)" "$v2_only" &&
+		((score += 1))
+
+	[ "$v1_ok" = true ] && [ "$v2_ok" = true ] && ! q12_get "$p1" "$ext:3000" && ! q12_get "$p2" "$ext:4000" &&
+		ns_only="true"
+	check_criterion "front-v1 and front-v2 cannot connect to the same ports in atrium-ext" "$ns_only" && ((score += 1))
+
+	# The next two count only with a policy in atrium, so the unsolved exam gets no point.
+	local nps others="false" unchanged="false" base got
+	nps=$("${KCTL[@]}" -n "$ns" get networkpolicies -o name 2>/dev/null)
+	[ -n "$nps" ] && [ -n "$pa" ] && q12_get "$pa" "$ext:2000" && q12_get "$pa" "$core:2000" && others="true"
+	check_criterion "Other Pods in atrium are not affected (admin-tool reaches atrium-ext and atrium-core)" "$others" &&
+		((score += 1))
+	base=$(sed -n 's/^core=//p' "$LOCAL_EXAM_DIR/12/.baseline" 2>/dev/null)
+	got=$("${KCTL[@]}" -n atrium-core get networkpolicies -o json 2>/dev/null |
+		jq -cS '[.items[] | {name: .metadata.name, spec}] | sort_by(.name)' 2>/dev/null)
+	[ -n "$nps" ] && [ -n "$base" ] && [ -n "$got" ] && [ "$(hash_answer "$got")" = "$base" ] && unchanged="true"
+	check_criterion "The NetworkPolicies in atrium-core are unchanged" "$unchanged" && ((score += 1))
+
+	Q12_SCORE=$score
+	echo "  Question 12 score: $score / 9"
+}
+
+score_q13() {
+	print_header "Question 13 | Verify Downloaded Binaries (3 points)"
+	local score=0 out
+	# shellcheck disable=SC2016 # expands on the node
+	out=$(node_run "$CP_NODE" 'cd /opt/cks/downloads 2>/dev/null || exit 0
+for b in kube-apiserver kube-controller-manager kube-proxy kube-scheduler kubelet; do
+	if [ -e "$b" ]; then echo "$b=$(sudo sha512sum <"$b" | cut -d" " -f1)"; else echo "$b=missing"; fi
+done')
+
+	local b deleted=0 keep="false"
+	for b in kube-controller-manager kube-proxy; do
+		if grep -qx "$b=missing" <<<"$out"; then
+			deleted=1
+			check_criterion "$b, which does not match its checksum, is deleted" true && ((score += 1))
+		else
+			check_criterion "$b, which does not match its checksum, is deleted" false
+		fi
+	done
+	[ "$deleted" = 1 ] &&
+		grep -qx 'kube-apiserver=c5e47796824ca300774c61da1db8e88f35acbe87bbc3c6aa63041417761441ea172a5547e81c0ac5785b31ede9353902c0f2a0ac843b1583322fd992c14eba0f' <<<"$out" &&
+		grep -qx 'kube-scheduler=1501ea1546b70a5fde34020de69d15afea82c6b40c7b7f82f46cdf332d3d2eceaaf17bdb7914cace463506917855d1af52fe626b0afd58d413b8a043f1cbdcdf' <<<"$out" &&
+		grep -qx 'kubelet=f6c7ff1d66bab4bb8df027a4702e87536371c7174f582a7d25b263c9b60f6f35aa3f6167c243e3069745ae3441e2938ac04ed12729023d46ae70a4aea5f9785e' <<<"$out" &&
+		keep="true"
+	check_criterion "The three matching binaries are still there and unchanged" "$keep" && ((score += 1))
+
+	Q13_SCORE=$score
+	echo "  Question 13 score: $score / 3"
+}
+
+score_q14() {
+	print_header "Question 14 | Decode CertificateSigningRequests (6 points)"
+	local score=0 dir="$LOCAL_EXAM_DIR/14" want_name want_user want_group got
+	want_name=$(sed -n 's/^name=//p' "$dir/.baseline" 2>/dev/null)
+	want_user=$(sed -n 's/^user=//p' "$dir/.baseline" 2>/dev/null)
+	want_group=$(sed -n 's/^group=//p' "$dir/.baseline" 2>/dev/null)
+
+	local user="false" group="false"
+	got=$(read_word "$dir/legacy-agent-user")
+	[ -n "$got" ] && [ -n "$want_user" ] && [ "$(hash_answer "$got")" = "$want_user" ] && user="true"
+	check_criterion "exam/course/14/legacy-agent-user holds the CN of CSR legacy-agent" "$user" && ((score += 1))
+	got=$(read_word "$dir/legacy-agent-group")
+	[ -n "$got" ] && [ -n "$want_group" ] && [ "$(hash_answer "$got")" = "$want_group" ] && group="true"
+	check_criterion "exam/course/14/legacy-agent-group holds the O of CSR legacy-agent" "$group" && ((score += 1))
+
+	local manifest name name_ok="false" req_ok="false" want_req got_req
+	manifest=$("${KCTL[@]}" create --dry-run=client -f "$dir/csr.yaml" -o json 2>/dev/null)
+	name=$(jq -r '.metadata.name // empty' <<<"$manifest" 2>/dev/null)
+	[ -n "$name" ] && [ -n "$want_name" ] && [ "$(hash_answer "$name")" = "$want_name" ] && name_ok="true"
+	check_criterion "exam/course/14/csr.yaml has the CN of request.csr as its name" "$name_ok" && ((score += 1))
+	want_req=$({ tr -d '\r\n[:space:]' <"$dir/request.csr"; } 2>/dev/null)
+	got_req=$(jq -r '.spec.request // empty | @base64d' <<<"$manifest" 2>/dev/null | tr -d '\r\n[:space:]')
+	[ -n "$want_req" ] && [ "$got_req" = "$want_req" ] && req_ok="true"
+	check_criterion "exam/course/14/csr.yaml has the content of request.csr in spec.request" "$req_ok" && ((score += 1))
+
+	local obj="false"
+	[ "$name_ok" = true ] && "${KCTL[@]}" get csr "$name" -o json 2>/dev/null |
+		jq -e --arg r "$want_req" '(.spec.request | @base64d | gsub("\\s"; "")) == $r
+			and .spec.signerName == "kubernetes.io/kube-apiserver-client"
+			and ((.spec.usages // []) | index("client auth"))' >/dev/null 2>&1 && obj="true"
+	check_criterion "The CertificateSigningRequest exists with this request, signer and usage" "$obj" && ((score += 2))
+
+	Q14_SCORE=$score
+	echo "  Question 14 score: $score / 6"
+}
+
+score_q15() {
+	print_header "Question 15 | Read a Secret from etcd (5 points)"
+	local score=0 dir="$LOCAL_EXAM_DIR/15" ns="etcd-lab4"
+
+	local want keys="false"
+	want=$("${KCTL[@]}" -n "$ns" get secrets -o name 2>/dev/null | sed "s|^secret/|/registry/secrets/$ns/|" | sort -u)
+	[ -n "$want" ] && [ "$(read_lines "$dir/keys")" = "$want" ] && keys="true"
+	check_criterion "exam/course/15/keys lists the etcd keys of all Secrets in $ns" "$keys" && ((score += 1))
+
+	# etcd stores a Secret as protobuf that starts with "k8s", or encrypted
+	# with the prefix "k8s:enc:".
+	local f="$dir/etcd-secret" raw="false"
+	# The value is binary, so tr and grep run with LC_ALL=C (macOS tr stops on
+	# invalid UTF-8).
+	if { LC_ALL=C tr -d '\r' <"$f"; } 2>/dev/null | LC_ALL=C grep -aqx "/registry/secrets/$ns/db-root" &&
+		LC_ALL=C grep -aq '^k8s' "$f" 2>/dev/null && LC_ALL=C grep -aqE 'k8s:enc:|Secret' "$f" 2>/dev/null; then
+		raw="true"
+	fi
+	check_criterion "exam/course/15/etcd-secret holds the key and the raw value of db-root from etcd" "$raw" &&
+		((score += 2))
+
+	local pw="false" got base
+	got=$(read_word "$dir/password")
+	base=$(sed -n 's/^password=//p' "$dir/.baseline" 2>/dev/null)
+	[ -n "$got" ] && [ -n "$base" ] && [ "$(hash_answer "$got")" = "$base" ] && pw="true"
+	check_criterion "exam/course/15/password holds the password of db-root" "$pw" && ((score += 2))
+
+	Q15_SCORE=$score
+	echo "  Question 15 score: $score / 5"
+}
+
+score_q16() {
+	print_header "Question 16 | Find the kill System Call (6 points)"
+	local score=0 ns="night-shift" d scaled=0 others="false"
+	for d in forwarder janitor; do
+		if [ "$(deploy_replicas "$ns" "$d")" = "0" ]; then
+			scaled=1
+			check_criterion "Deployment $d, which calls kill, is scaled to 0 replicas" true && ((score += 2))
+		else
+			check_criterion "Deployment $d, which calls kill, is scaled to 0 replicas" false
+		fi
+	done
+	# Counts only after a scale-down, so the unsolved exam gets no point.
+	[ "$scaled" = 1 ] && [ "$(deploy_rolled_out "$ns" collector)" = "true" ] &&
+		[ "$(deploy_rolled_out "$ns" watchdog)" = "true" ] && others="true"
+	check_criterion "Deployments collector and watchdog, which do not call kill, still run" "$others" && ((score += 2))
+
+	Q16_SCORE=$score
+	echo "  Question 16 score: $score / 6"
+}

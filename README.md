@@ -19,9 +19,10 @@ browser. The steps below do the same from the command line.
 
 There are four exams with different questions: `1` (CKS Simulation 1), `2`
 (CKS Simulation 2), `3` (CKS Simulation 3) and `4` (CKS Simulation 4). Exam 4
-is a short drill of 10 questions in 75 minutes for weak spots: node work with
+is a drill of 16 questions in 120 minutes for weak spots: node work with
 `sudo -i`, kube-bench, Docker, Secret encoding, CiliumNetworkPolicy, Falco rule
-syntax and audit policies. The examples use exam 1. For another exam, use its
+syntax, audit policies, Falco as a plain binary on a node, NetworkPolicies that
+must work end to end, checksums, CSRs, etcdctl and strace. The examples use exam 1. For another exam, use its
 number instead.
 
 1. Read [PREREQUISITES.md](PREREQUISITES.md) and start the cluster.
@@ -104,8 +105,12 @@ Exam 4 makes these node changes: it starts the Docker daemon on
 `cks-dojo-m02` (Kubernetes keeps using containerd), sets mode 644 on
 `/etc/kubernetes/admin.conf` and `/var/lib/kubelet/config.yaml`, and removes
 the user `etcd` on `cks-dojo`. It also installs the CiliumNetworkPolicy CRD
-from GitHub (Cilium itself does not run). The exam 4 setup resets them. The
-other exams ignore them.
+from GitHub (Cilium itself does not run). On `cks-dojo-m02`, it copies the
+Falco binary, `/etc/falco` and `/usr/share/falco` from the Falco image, and
+installs `strace` with `apt-get` (network once). On `cks-dojo`, it copies
+`etcdctl` from the etcd image to `/usr/local/bin/` and creates
+`/opt/cks/downloads/`. The exam 4 setup resets them. The other exams ignore
+them.
 
 Want a clean cluster? `./cks-dojo.sh 1 recreate` deletes the `cks-dojo`
 minikube profile, creates it again, and runs `setup --reset`. It asks for

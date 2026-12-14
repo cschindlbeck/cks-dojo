@@ -1,0 +1,250 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: front-v1
+  namespace: atrium
+  labels:
+    app: front-v1
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: front-v1
+  template:
+    metadata:
+      labels:
+        app: front-v1
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: front
+          image: busybox:1.36
+          command: ["sleep", "infinity"]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: front-v2
+  namespace: atrium
+  labels:
+    app: front-v2
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: front-v2
+  template:
+    metadata:
+      labels:
+        app: front-v2
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: front
+          image: busybox:1.36
+          command: ["sleep", "infinity"]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: admin-tool
+  namespace: atrium
+  labels:
+    app: admin-tool
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: admin-tool
+  template:
+    metadata:
+      labels:
+        app: admin-tool
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: tool
+          image: busybox:1.36
+          command: ["sleep", "infinity"]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: core
+  namespace: atrium-core
+  labels:
+    app: core
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: core
+  template:
+    metadata:
+      labels:
+        app: core
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: core
+          image: busybox:1.36
+          command:
+            - sh
+            - -c
+            - mkdir -p /www && echo core > /www/index.html && for p in 2000 3000 4000 5000; do httpd -p $p -h /www; done && exec sleep infinity
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: core
+  namespace: atrium-core
+spec:
+  selector:
+    app: core
+  ports:
+    - name: p2000
+      port: 2000
+      targetPort: 2000
+      protocol: TCP
+    - name: p3000
+      port: 3000
+      targetPort: 3000
+      protocol: TCP
+    - name: p4000
+      port: 4000
+      targetPort: 4000
+      protocol: TCP
+    - name: p5000
+      port: 5000
+      targetPort: 5000
+      protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: atrium-core
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: core-health
+  namespace: atrium-core
+spec:
+  podSelector:
+    matchLabels:
+      app: core
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: atrium
+      ports:
+        - protocol: TCP
+          port: 2000
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: core-api
+  namespace: atrium-core
+spec:
+  podSelector:
+    matchLabels:
+      app: core
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: atrium
+          podSelector:
+            matchLabels:
+              core-client: api
+      ports:
+        - protocol: TCP
+          port: 3000
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: core-stream
+  namespace: atrium-core
+spec:
+  podSelector:
+    matchLabels:
+      app: core
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: atrium
+          podSelector:
+            matchLabels:
+              core-client: stream
+      ports:
+        - protocol: TCP
+          port: 4000
+        - protocol: TCP
+          port: 5000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ext
+  namespace: atrium-ext
+  labels:
+    app: ext
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ext
+  template:
+    metadata:
+      labels:
+        app: ext
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: ext
+          image: busybox:1.36
+          command:
+            - sh
+            - -c
+            - mkdir -p /www && echo ext > /www/index.html && for p in 2000 3000 4000 5000; do httpd -p $p -h /www; done && exec sleep infinity
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ext
+  namespace: atrium-ext
+spec:
+  selector:
+    app: ext
+  ports:
+    - name: p2000
+      port: 2000
+      targetPort: 2000
+      protocol: TCP
+    - name: p3000
+      port: 3000
+      targetPort: 3000
+      protocol: TCP
+    - name: p4000
+      port: 4000
+      targetPort: 4000
+      protocol: TCP
+    - name: p5000
+      port: 5000
+      targetPort: 5000
+      protocol: TCP

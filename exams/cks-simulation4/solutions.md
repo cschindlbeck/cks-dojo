@@ -1,6 +1,6 @@
 # CKS Simulation 4 - Solutions
 
-This document contains the solutions for all 10 questions in CKS Simulation 4.
+This document contains the solutions for all 16 questions in CKS Simulation 4.
 All commands run from the repo root. In the exam shell, `k` is `kubectl` with
 the `cks-dojo` context.
 
@@ -530,3 +530,354 @@ static Pod only when the manifest changes. If you changed only the policy
 file, move the manifest out of `/etc/kubernetes/manifests/` and back. Empty
 the log after the restart, else it still holds old entries. `truncate -s 0`
 keeps the file that kube-apiserver writes to.
+
+---
+
+## Question 11 | Falco on the Node
+
+**Solution:**
+
+Find out how Falco runs on the node:
+
+```bash
+minikube ssh -p cks-dojo -n cks-dojo-m02
+sudo -i
+systemctl list-units --all | grep -i falco   # no unit
+ps aux | grep -i '[f]alco'                    # only the Falco Pods of Question 9, if any
+which falco                                   # /usr/bin/falco
+ls /etc/falco/                                # falco.yaml, falco_rules.yaml, falco_rules.local.yaml, ...
+grep -n -A 20 '^- rule: Read sensitive file untrusted' /etc/falco/falco_rules.yaml | grep -m1 -A 4 'output:'
+```
+
+Change the output with an override in the local rules file:
+
+```bash
+cat >> /etc/falco/falco_rules.local.yaml <<'RULE'
+- rule: Read sensitive file untrusted
+  output: "%evt.time,%k8s.ns.name,%k8s.pod.name,%user.name,%fd.name"
+  override:
+    output: replace
+RULE
+
+timeout 40 falco -U | grep --line-buffered ',shipyard,' | tee /tmp/falco.log
+# 2026-12-14T06:28:07.488852213+0000: Warning 06:28:07.488852213,shipyard,dock-7c9f8d6b5-x2kqp,root,/etc/shadow container_id=...
+# 2026-12-14T06:28:09.102938471+0000: Warning 06:28:09.102938471,shipyard,tug-5b8d7c6f9-q7w2e,root,/etc/shadow container_id=...
+exit
+exit
+minikube ssh -p cks-dojo -n cks-dojo-m02 -- sudo cat /tmp/falco.log > ./exam/course/11/falco.log
+k -n shipyard scale deploy dock tug --replicas 0
+```
+
+**Explanation:**
+
+- Falco can run in three ways: as a systemd unit, as a DaemonSet, or as a
+  plain binary. Check all three. The packages name the unit
+  `falco-modern-bpf`, `falco-kmod` or `falco-bpf`, not `falco`, so
+  `systemctl status falco` finds nothing even when a unit exists.
+  `systemctl list-units --all | grep -i falco` finds every unit.
+- Here Falco is only a binary. It reads `/etc/falco/falco.yaml`, and that
+  file loads `falco_rules.yaml`, then `falco_rules.local.yaml`, then
+  `rules.d/`. Do not edit `falco_rules.yaml`: an update replaces it. A rule
+  with the same name and `override: output: replace` in the local file
+  changes only the output.
+- `-U` writes each alert at once. Without it, `grep` and `tee` can get the
+  lines late. `timeout 40` stops Falco after 40 seconds.
+- Both nodes share one kernel, so this Falco also sees Pods of other
+  namespaces, for example `runtime-lab` of exam 1. `grep ',shipyard,'` keeps
+  only the alerts of this question.
+- Save the log before you scale down. Without the Pods, there are no alerts.
+
+---
+
+## Question 12 | NetworkPolicy Egress that Must Work
+
+**Solution:**
+
+First look at the target side:
+
+```bash
+k -n atrium-core get netpol
+k -n atrium-core get netpol -o yaml
+# core-health: all Pods in atrium may connect on 2000
+# core-api:    Pods with core-client=api in atrium may connect on 3000
+# core-stream: Pods with core-client=stream in atrium may connect on 4000 and 5000
+```
+
+Give the Pods the labels that these policies allow:
+
+```bash
+k -n atrium patch deploy front-v1 -p '{"spec":{"template":{"metadata":{"labels":{"core-client":"api"}}}}}'
+k -n atrium patch deploy front-v2 -p '{"spec":{"template":{"metadata":{"labels":{"core-client":"stream"}}}}}'
+```
+
+`/tmp/q12.yaml`:
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: front-v1-egress
+  namespace: atrium
+spec:
+  podSelector:
+    matchLabels:
+      app: front-v1
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: atrium-core
+          podSelector:
+            matchLabels:
+              app: core
+      ports:
+        - protocol: TCP
+          port: 3000
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: front-v2-egress
+  namespace: atrium
+spec:
+  podSelector:
+    matchLabels:
+      app: front-v2
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: atrium-core
+          podSelector:
+            matchLabels:
+              app: core
+      ports:
+        - protocol: TCP
+          port: 4000
+        - protocol: TCP
+          port: 5000
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+```
+
+```bash
+k apply -f /tmp/q12.yaml
+k -n atrium rollout status deploy/front-v1
+k -n atrium rollout status deploy/front-v2
+k -n atrium exec deploy/front-v1 -- wget -T 2 -qO- http://core.atrium-core:3000   # core
+k -n atrium exec deploy/front-v1 -- wget -T 2 -qO- http://core.atrium-core:2000   # download timed out
+k -n atrium exec deploy/front-v1 -- wget -T 2 -qO- http://ext.atrium-ext:3000     # download timed out
+k -n atrium exec deploy/front-v2 -- wget -T 2 -qO- http://core.atrium-core:5000   # core
+```
+
+**Explanation:**
+
+- A connection needs two allows: egress on the source and ingress on the
+  target. Your egress policy alone is not enough when the target namespace
+  has ingress policies. Always run `k get netpol -A` first.
+- The ingress policies in `atrium-core` allow ports 3000 to 5000 only for
+  Pods with the label `core-client`. Without the label, the connection fails
+  even with a correct egress policy.
+- The Pods call `core` by name, so they need DNS. Without the DNS rule, the
+  name lookup fails and every connection fails.
+- Two items under `to` are OR. `- podSelector: {}` as its own item allows
+  every Pod in the own namespace. `namespaceSelector` and `podSelector` in
+  one item (one dash) are AND.
+- `port` is the port of the Pod after the Service, not the Service port.
+  Here both are the same.
+- A `podSelector` with the label `app` affects only these Pods. `admin-tool`
+  keeps all its egress.
+
+---
+
+## Question 13 | Verify Downloaded Binaries
+
+**Solution:**
+
+```bash
+minikube ssh -p cks-dojo -n cks-dojo
+sudo -i
+cd /opt/cks/downloads
+cat > /tmp/release.sha512 <<'SUMS'
+c5e47796824ca300774c61da1db8e88f35acbe87bbc3c6aa63041417761441ea172a5547e81c0ac5785b31ede9353902c0f2a0ac843b1583322fd992c14eba0f  kube-apiserver
+9f0c44670deab923d455c5fd113f7e3a0f3ab10802c1430838f023228046815dc71d0ca3f41b00e18b319ac50eb7f9dcb802fed5bc29c44a06e22581e2acf41c  kube-controller-manager
+b5bc500f4707ff4dc0e36cf0aab000642bd782053be5cd6a115eec75025d61a3f330cfd03d151ae580c9e1afc6685f57cb8e72a76a9bed8693dcb1445e0f6f18  kube-proxy
+1501ea1546b70a5fde34020de69d15afea82c6b40c7b7f82f46cdf332d3d2eceaaf17bdb7914cace463506917855d1af52fe626b0afd58d413b8a043f1cbdcdf  kube-scheduler
+f6c7ff1d66bab4bb8df027a4702e87536371c7174f582a7d25b263c9b60f6f35aa3f6167c243e3069745ae3441e2938ac04ed12729023d46ae70a4aea5f9785e  kubelet
+SUMS
+sha512sum -c /tmp/release.sha512
+# kube-apiserver: OK
+# kube-controller-manager: FAILED
+# kube-proxy: FAILED
+# kube-scheduler: OK
+# kubelet: OK
+rm kube-controller-manager kube-proxy
+```
+
+For one file: `echo "<checksum>  kubelet" | sha512sum -c`.
+
+**Explanation:** The checksum of `kube-controller-manager` differs in
+character 66, and the checksum of `kube-proxy` in character 119. The first
+and the last characters are the same. Never compare checksums by eye. Let
+`sha512sum -c` compare them. The format is the checksum, two spaces, and the
+file name.
+
+---
+
+## Question 14 | Decode CertificateSigningRequests
+
+**Solution:**
+
+```bash
+k get csr legacy-agent -o jsonpath='{.spec.request}' | base64 -d | openssl req -noout -subject
+# subject=O=ops-k3x9, CN=agent-q2w8e4
+echo agent-q2w8e4 > ./exam/course/14/legacy-agent-user
+echo ops-k3x9 > ./exam/course/14/legacy-agent-group
+
+openssl req -in ./exam/course/14/request.csr -noout -subject
+# subject=O=ci, CN=ci-runner-a1b2c3
+REQ=$(base64 < ./exam/course/14/request.csr | tr -d '\n')
+sed -i.bak -e "s|{{NAME}}|ci-runner-a1b2c3|" -e "s|{{REQUEST}}|$REQ|" ./exam/course/14/csr.yaml
+rm ./exam/course/14/csr.yaml.bak
+grep -n '{{' ./exam/course/14/csr.yaml   # no output: no placeholder is left
+k create -f ./exam/course/14/csr.yaml
+k get csr ci-runner-a1b2c3
+# NAME               AGE   SIGNERNAME                            REQUESTOR       CONDITION
+# ci-runner-a1b2c3   2s    kubernetes.io/kube-apiserver-client   minikube-user   Pending
+```
+
+Use the names that your files show. Setup makes new ones each time.
+
+**Explanation:**
+
+- `openssl req` reads a CSR, `openssl x509` reads a certificate. The other
+  flags are the same: `-in <file> -noout -subject` or `-noout -text`.
+- `spec.request` of a CertificateSigningRequest is base64 of the PEM text.
+  `base64 -d` gives the PEM, and `openssl req` reads it from stdin.
+- `base64` breaks long lines on Linux. `tr -d '\n'` (or `base64 -w0` on
+  Linux) makes one line.
+- `sed` uses `|` as the separator here, because base64 text can hold `/`.
+- After you fill in a template, search it for placeholders. One `{{NAME}}`
+  that is left costs the point.
+
+---
+
+## Question 15 | Read a Secret from etcd
+
+**Solution:**
+
+```bash
+minikube ssh -p cks-dojo -n cks-dojo
+sudo -i
+grep etcd /etc/kubernetes/manifests/kube-apiserver.yaml
+#    - --etcd-cafile=/var/lib/minikube/certs/etcd/ca.crt
+#    - --etcd-certfile=/var/lib/minikube/certs/apiserver-etcd-client.crt
+#    - --etcd-keyfile=/var/lib/minikube/certs/apiserver-etcd-client.key
+#    - --etcd-servers=https://127.0.0.1:2379
+E="etcdctl --endpoints https://127.0.0.1:2379 --cacert /var/lib/minikube/certs/etcd/ca.crt --cert /var/lib/minikube/certs/apiserver-etcd-client.crt --key /var/lib/minikube/certs/apiserver-etcd-client.key"
+$E get /registry/secrets/etcd-lab4 --prefix --keys-only | grep . > /tmp/keys
+cat /tmp/keys
+# /registry/secrets/etcd-lab4/api-token
+# /registry/secrets/etcd-lab4/db-root
+# /registry/secrets/etcd-lab4/smtp-relay
+$E get /registry/secrets/etcd-lab4/db-root > /tmp/etcd-secret
+cat -v /tmp/etcd-secret | grep -o 'password^R^T[A-Za-z0-9]*'
+# password^R^T7hQ2xLp9Vb4nK8mZr3Wd
+exit
+exit
+minikube ssh -p cks-dojo -n cks-dojo -- sudo cat /tmp/keys > ./exam/course/15/keys
+minikube ssh -p cks-dojo -n cks-dojo -- sudo cat /tmp/etcd-secret > ./exam/course/15/etcd-secret
+echo 7hQ2xLp9Vb4nK8mZr3Wd > ./exam/course/15/password
+k -n etcd-lab4 get secret db-root -o jsonpath='{.data.password}' | base64 -d   # cross-check
+```
+
+**Explanation:**
+
+- The Kubernetes docs page "Encrypting Confidential Data at Rest" has the
+  full `etcdctl get /registry/secrets/<namespace>/<name>` command. Search the
+  docs for "encrypt data at rest".
+- The kube-apiserver manifest has the certificate files for etcd in
+  `--etcd-cafile`, `--etcd-certfile` and `--etcd-keyfile`. On a kubeadm
+  cluster, they are below `/etc/kubernetes/pki/`.
+- The etcd key of an object is `/registry/<resource>/<namespace>/<name>`.
+  `--prefix --keys-only` lists all keys below a prefix.
+- etcd stores a Secret as protobuf that starts with `k8s`. The values are
+  plain bytes, not base64. Before the 20 characters of the password come two
+  control bytes: field tag and length, here `^R^T`. Without encryption at rest,
+  everyone who can read etcd or its backups can read all Secrets.
+
+---
+
+## Question 16 | Find the kill System Call
+
+**Solution:**
+
+```bash
+k -n night-shift get pods -o wide    # all Pods on cks-dojo-m02
+minikube ssh -p cks-dojo -n cks-dojo-m02
+sudo -i
+for c in $(crictl ps -q --label io.kubernetes.pod.namespace=night-shift); do
+  pod=$(crictl inspect -o go-template --template '{{index .status.labels "io.kubernetes.pod.name"}}' $c)
+  pid=$(crictl inspect -o go-template --template '{{.info.pid}}' $c)
+  echo "== $pod ($pid)"
+  timeout -s INT 10 strace -f -c -p $pid 2>&1 | grep -w kill
+done
+# == collector-6d9c8b7f5-abcde (812345)
+# == forwarder-7f8d9c6b4-fghij (812401)
+#   3.56    0.000023           7         5           kill
+# == janitor-5c7b8d9f6-klmno (812466)
+#  25.28    0.000067          33         3           kill
+# == watchdog-8b6c7d5f9-pqrst (812520)
+exit
+exit
+k -n night-shift scale deploy forwarder janitor --replicas 0
+```
+
+Step by step for one container:
+
+```bash
+crictl ps | grep forwarder
+crictl inspect <container-id> | grep -m1 '"pid"'
+strace -f -p <pid>    # watch for lines that start with kill(
+```
+
+**Explanation:**
+
+- `crictl inspect` shows the PID of the container process on the node.
+  `strace -p` attaches to it.
+- `-f` traces all threads and child processes. A script that runs
+  `/bin/kill` calls `kill` in a child process.
+- `-c` prints a count per system call when strace stops. `timeout -s INT`
+  stops it like Ctrl-C.
+- `kill -0 1` sends no signal. It only checks that the process exists. It
+  still uses the system call `kill`, so `janitor` breaks the policy too.
+- Some processes call `kill` only every few seconds. If you see no hit, trace
+  for longer.
+- The Falco rule `Signal sent in container` of Question 9 finds the same
+  Pods.

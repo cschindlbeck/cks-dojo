@@ -315,6 +315,152 @@ q10_flags=$({ grep -v GREP_OK <<<"$q10_flags" || true; } | sort -u | tr '\n' ' '
 [ -n "$q10_flags" ] &&
 	WARNINGS+=("Question 10: kube-apiserver already has audit flags: ${q10_flags}The question starts from them.")
 
+# --- Question 11: Falco as a plain binary on the worker node, no unit, no Pod ---
+# The binary, the config and the plugins come from the Falco image of Question
+# 9. /etc/falco gets the image content again, so only the default rules are
+# there. A Falco from an earlier attempt is stopped. The check of the mount
+# namespace keeps the Falco Pods of Question 9 running.
+# shellcheck disable=SC2016 # expands on the node
+q11_out=$(node_run "$WORKER_NODE" "img=$FALCO_IMAGE"'
+set -e
+for p in $(pgrep -x falco || true); do
+	if [ "$(sudo readlink /proc/$p/ns/mnt)" = "$(sudo readlink /proc/1/ns/mnt)" ]; then
+		sudo kill "$p"
+	fi
+done
+sudo crictl inspecti "$img" >/dev/null 2>&1 || sudo crictl pull "$img" >/dev/null
+m=$(mktemp -d)
+sudo ctr -n k8s.io images mount "$img" "$m" >/dev/null
+rc=0
+{
+	sudo install -m 755 "$m/usr/bin/falco" /usr/bin/falco &&
+		sudo rm -rf /etc/falco /usr/share/falco &&
+		sudo mkdir -p /etc/falco /usr/share/falco &&
+		sudo cp -a "$m/etc/falco/." /etc/falco/ &&
+		sudo cp -a "$m/usr/share/falco/." /usr/share/falco/
+} || rc=1
+sudo ctr -n k8s.io images unmount --rm "$m" >/dev/null
+rmdir "$m"
+[ "$rc" = 0 ] && echo Q11_OK') || true
+grep -q Q11_OK <<<"$q11_out" ||
+	WARNINGS+=("Question 11: could not install Falco from $FALCO_IMAGE on $WORKER_NODE. The question needs network.")
+restore_seed "$SEED/q11-shipyard.yaml"
+WAIT_DEPLOYS+=(shipyard/crane shipyard/dock shipyard/pilot shipyard/tug)
+
+# --- Question 12: ingress rules in atrium-core that need Pod labels ---
+# The hash of the policies in atrium-core lets the scoring see changes there.
+for ns in atrium atrium-core atrium-ext; do
+	"${KCTL[@]}" -n "$ns" delete networkpolicies --all
+done
+restore_seed "$SEED/q12-atrium.yaml"
+q12_np=$("${KCTL[@]}" -n atrium-core get networkpolicies -o json |
+	jq -cS '[.items[] | {name: .metadata.name, spec}] | sort_by(.name)')
+printf 'core=%s\n' "$(hash_answer "$q12_np")" >"$COURSE/12/.baseline"
+mark_seeded 12/.baseline
+WAIT_DEPLOYS+=(atrium/front-v1 atrium/front-v2 atrium/admin-tool atrium-core/core atrium-ext/ext)
+
+# --- Question 13: five binaries, two do not match the listed checksums ---
+# The content is fixed, so the checksums in questions.md stay valid.
+# shellcheck disable=SC2016 # expands on the node
+q13_out=$(node_run "$CP_NODE" '
+set -e
+d=/opt/cks/downloads
+sudo rm -rf "$d"
+sudo mkdir -p "$d"
+for b in kube-apiserver kube-controller-manager kube-proxy kube-scheduler kubelet; do
+	{ printf "#!/bin/sh\necho \"%s v1.37.0 (cks-dojo build)\"\nexit 0\n" "$b"; yes "$b" | head -c 200000; } |
+		sudo tee "$d/$b" >/dev/null
+	sudo chmod 755 "$d/$b"
+done
+cd "$d" && sha512sum kube-apiserver kube-controller-manager kube-proxy kube-scheduler kubelet') || true
+q13_want="c5e47796824ca300774c61da1db8e88f35acbe87bbc3c6aa63041417761441ea172a5547e81c0ac5785b31ede9353902c0f2a0ac843b1583322fd992c14eba0f  kube-apiserver
+9f0c44670deab923d455c5fd113f7e3a0f3ab10802c1430838f023228046815dc61d0ca3f41b00e18b319ac50eb7f9dcb802fed5bc29c44a06e22581e2acf41c  kube-controller-manager
+b5bc500f4707ff4dc0e36cf0aab000642bd782053be5cd6a115eec75025d61a3f330cfd03d151ae580c9e1afc6685f57cb8e72a76a9bed8693dcb1a45e0f6f18  kube-proxy
+1501ea1546b70a5fde34020de69d15afea82c6b40c7b7f82f46cdf332d3d2eceaaf17bdb7914cace463506917855d1af52fe626b0afd58d413b8a043f1cbdcdf  kube-scheduler
+f6c7ff1d66bab4bb8df027a4702e87536371c7174f582a7d25b263c9b60f6f35aa3f6167c243e3069745ae3441e2938ac04ed12729023d46ae70a4aea5f9785e  kubelet"
+[ "$q13_out" = "$q13_want" ] || {
+	echo "Error: the binaries of Question 13 on $CP_NODE do not have the expected checksums" >&2
+	echo "$q13_out" >&2
+	exit 1
+}
+
+# --- Question 14: a pending CSR to decode, a CSR file and a template ---
+# A new seed gets new names. The answers are stored as hashes. The
+# CertificateSigningRequests of an earlier attempt are deleted.
+for c in $("${KCTL[@]}" get csr -o name | grep '/ci-runner-' || true); do
+	"${KCTL[@]}" delete "$c"
+done
+if [ "$RESET" = "true" ] || [ ! -f "$COURSE/14/request.csr" ] || [ ! -f "$COURSE/14/.legacy-agent.csr" ] ||
+	[ ! -f "$COURSE/14/.baseline" ]; then
+	q14_tmp=$(mktemp -d)
+	q14_name="ci-runner-$(rand_chars 'a-z0-9' 6)"
+	q14_user="agent-$(rand_chars 'a-z0-9' 6)"
+	q14_group="ops-$(rand_chars 'a-z0-9' 4)"
+	openssl req -newkey rsa:2048 -nodes -keyout "$q14_tmp/request.key" -out "$COURSE/14/request.csr" \
+		-subj "/O=ci/CN=$q14_name" >/dev/null 2>&1
+	openssl req -newkey rsa:2048 -nodes -keyout "$q14_tmp/legacy.key" -out "$COURSE/14/.legacy-agent.csr" \
+		-subj "/O=$q14_group/CN=$q14_user" >/dev/null 2>&1
+	rm -rf "$q14_tmp"
+	cp "$EXAM_DIR/templates/q14/csr.yaml" "$COURSE/14/csr.yaml"
+	printf 'name=%s\nuser=%s\ngroup=%s\n' "$(hash_answer "$q14_name")" "$(hash_answer "$q14_user")" \
+		"$(hash_answer "$q14_group")" >"$COURSE/14/.baseline"
+	for f in request.csr .legacy-agent.csr csr.yaml .baseline; do
+		mark_seeded "14/$f"
+	done
+fi
+seed_template q14/csr.yaml 14/csr.yaml
+"${KCTL[@]}" delete csr legacy-agent --ignore-not-found
+"${KCTL[@]}" create -f - <<EOF
+apiVersion: certificates.k8s.io/v1
+kind: CertificateSigningRequest
+metadata:
+  name: legacy-agent
+spec:
+  request: $(b64_file "$COURSE/14/.legacy-agent.csr")
+  signerName: kubernetes.io/kube-apiserver-client
+  usages:
+    - client auth
+EOF
+
+# --- Question 15: Secrets to read from etcd, etcdctl on the control-plane node ---
+# A new password for each setup. etcdctl comes from the etcd image.
+"${KCTL[@]}" -n etcd-lab4 delete secrets --all
+q15_pw=$(rand_chars 'A-Za-z0-9' 20)
+"${KCTL[@]}" -n etcd-lab4 create secret generic db-root --from-literal=user=root --from-literal=password="$q15_pw"
+"${KCTL[@]}" -n etcd-lab4 create secret generic api-token --from-literal=token="$(rand_chars 'a-z0-9' 32)"
+"${KCTL[@]}" -n etcd-lab4 create secret generic smtp-relay --from-literal=user=relay \
+	--from-literal=password="$(rand_chars 'A-Za-z0-9' 16)"
+printf 'password=%s\n' "$(hash_answer "$q15_pw")" >"$COURSE/15/.baseline"
+mark_seeded 15/.baseline
+q15_img=$("${KCTL[@]}" -n kube-system get pods -l component=etcd -o jsonpath='{.items[0].spec.containers[0].image}')
+# shellcheck disable=SC2016 # expands on the node
+q15_out=$(node_run "$CP_NODE" "img=$q15_img"'
+set -e
+sudo crictl inspecti "$img" >/dev/null 2>&1 || sudo crictl pull "$img" >/dev/null
+m=$(mktemp -d)
+sudo ctr -n k8s.io images mount "$img" "$m" >/dev/null
+rc=0
+sudo install -m 755 "$m/usr/local/bin/etcdctl" /usr/local/bin/etcdctl || rc=1
+sudo ctr -n k8s.io images unmount --rm "$m" >/dev/null
+rmdir "$m"
+[ "$rc" = 0 ] && echo Q15_OK') || true
+grep -q Q15_OK <<<"$q15_out" || WARNINGS+=("Question 15: could not install etcdctl from $q15_img on $CP_NODE.")
+
+# --- Question 16: Pods that call kill, strace on the worker node ---
+# shellcheck disable=SC2016 # expands on the node
+q16_out=$(node_run "$WORKER_NODE" '
+if ! command -v strace >/dev/null 2>&1; then
+	{ sudo apt-get update -qq &&
+		sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends strace; } \
+		>/tmp/cks-dojo-strace.log 2>&1 || echo Q16_NO_STRACE
+fi
+echo Q16_OK') || true
+if ! grep -q Q16_OK <<<"$q16_out" || grep -q Q16_NO_STRACE <<<"$q16_out"; then
+	WARNINGS+=("Question 16: could not install strace on $WORKER_NODE (log: /tmp/cks-dojo-strace.log). The question needs network once.")
+fi
+restore_seed "$SEED/q16-night-shift.yaml"
+WAIT_DEPLOYS+=(night-shift/collector night-shift/forwarder night-shift/janitor night-shift/watchdog)
+
 # === END QUESTION SEED RESOURCES ===
 
 # Wait for the seeded workloads, so the exam starts with running Pods.

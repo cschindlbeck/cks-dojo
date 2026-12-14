@@ -1,0 +1,99 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: collector
+  namespace: night-shift
+  labels:
+    app: collector
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: collector
+  template:
+    metadata:
+      labels:
+        app: collector
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: cks-dojo-m02
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: app
+          image: busybox:1.36
+          command: ["sh", "-c", "eval \"$(echo d2hpbGUgdHJ1ZTsgZG8gc2xlZXAgMiAmIHdhaXQgJCE7IGRhdGUgPi90bXAvbGFzdDsgZG9uZQ== | base64 -d)\""]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: forwarder
+  namespace: night-shift
+  labels:
+    app: forwarder
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: forwarder
+  template:
+    metadata:
+      labels:
+        app: forwarder
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: cks-dojo-m02
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: app
+          image: busybox:1.36
+          command: ["sh", "-c", "eval \"$(echo d2hpbGUgdHJ1ZTsgZG8gc2xlZXAgMzAgJiBwPSQhOyBzbGVlcCAyOyBraWxsICRwOyB3YWl0ICRwIDI+L2Rldi9udWxsOyBkb25l | base64 -d)\""]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: janitor
+  namespace: night-shift
+  labels:
+    app: janitor
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: janitor
+  template:
+    metadata:
+      labels:
+        app: janitor
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: cks-dojo-m02
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: app
+          image: busybox:1.36
+          command: ["sh", "-c", "eval \"$(echo d2hpbGUgdHJ1ZTsgZG8ga2lsbCAtMCAxIDI+L2Rldi9udWxsOyBzbGVlcCAzOyBkb25l | base64 -d)\""]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: watchdog
+  namespace: night-shift
+  labels:
+    app: watchdog
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: watchdog
+  template:
+    metadata:
+      labels:
+        app: watchdog
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: cks-dojo-m02
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: app
+          image: busybox:1.36
+          command: ["sh", "-c", "eval \"$(echo d2hpbGUgdHJ1ZTsgZG8gc2xlZXAgMzsgdGVzdCAtZSAvcHJvYy8xICYmIHRvdWNoIC90bXAvYWxpdmU7IGRvbmU= | base64 -d)\""]
