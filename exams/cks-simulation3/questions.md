@@ -206,11 +206,11 @@ A review of the worker node `cks-dojo-m02`
   `backdoor@203.0.113.66`. Remove this key. Keep any other key.
 - Apply the change to the running sshd.
 
-Hints: `sshd -T` prints the effective configuration. sshd uses the first value
-it reads for a keyword, and `/etc/ssh/sshd_config` includes
-`/etc/ssh/sshd_config.d/*.conf` near its top. Check the configuration with
-`sshd -t` before you reload. `minikube ssh` uses SSH too: do not lock yourself
-out. Keep an open session while you test.
+Hints: `sshd -T` (capital T) prints the effective configuration. sshd uses the
+first value it reads for a keyword, and `/etc/ssh/sshd_config` includes
+`/etc/ssh/sshd_config.d/*.conf` near its top. `sshd -t` (lowercase t) only
+checks the configuration: run it before you reload. `minikube ssh` uses SSH
+too: do not lock yourself out. Keep an open session while you test.
 
 ---
 
@@ -235,7 +235,9 @@ create new namespaces. Block them:
    action allows all syscalls. The syscalls `unshare` and `setns` return an
    error.
 2. Install the profile on both nodes (`cks-dojo` and `cks-dojo-m02`) as
-   `/var/lib/kubelet/seccomp/profiles/no-unshare.json`.
+   `/var/lib/kubelet/seccomp/profiles/no-unshare.json`. Shell on a node:
+   `minikube ssh -p cks-dojo -n <node>`, then `sudo -i`. Copy a file to a
+   node: `minikube cp -p cks-dojo <file> <node>:<path>`.
 3. Change `sandbox-tool` to use the profile as `Localhost` profile.
 
 In the new Pod, `unshare -U true` must fail and normal commands such as
@@ -440,9 +442,11 @@ large and runs as root.
 
 1. Rewrite the `Dockerfile`: base image `alpine:3.20`, no package
    installation, copy `app.sh`, run as the user with UID `10001`.
-2. Build the image `cks/report:1.0` into the cluster:
-   `minikube -p cks-dojo image build --all -t cks/report:1.0 ./exam/course/15`.
-   The flag `--all` builds on both nodes.
+2. Build the image `cks/report:1.0` into the cluster. Run this from the repo
+   root: `minikube -p cks-dojo image build --all -t cks/report:1.0 ./exam/course/15`.
+   The flag `--all` builds on both nodes. If the path does not exist,
+   minikube prints nothing and exits with 0. Check the image:
+   `minikube ssh -p cks-dojo -n <node> -- sudo crictl images | grep report`.
 3. Create the Deployment `report` in `image-lab` with this image and
    `imagePullPolicy: Never`. The Pod must run as UID `10001` and be Running.
 
@@ -492,7 +496,8 @@ files without secrets.
 
 Falco runs in the namespace `falco`. It was installed with Helm as the release
 `falco` (chart `falcosecurity/falco`, version `9.2.2`). It loads its default
-rules from `/etc/falco/falco_rules.yaml`.
+rules from `/etc/falco/falco_rules.yaml`. Run `helm` in the exam shell, not on
+a node: `helm -n falco list` shows the release.
 
 1. Override the default rule `Terminal shell in container` in a custom rules
    file that you add through the Helm values (`customRules`). Use the Falco
