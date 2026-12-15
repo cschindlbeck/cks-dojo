@@ -744,7 +744,7 @@ score_q15() {
 	check_criterion "Pod is Running and id -u is 10001" "$id_ok" && ((score += 2))
 
 	local df_ok="false" df="$LOCAL_EXAM_DIR/15/Dockerfile"
-	[ -s "$df" ] && ! grep -Eiq 'apt-get|apk +add' "$df" && grep -Eiq '^[[:space:]]*USER[[:space:]]+[^[:space:]]' "$df" && df_ok="true"
+	[ -s "$df" ] && ! grep -Eiq '^[^#]*(apt-get|apk +add)' "$df" && grep -Eiq '^[[:space:]]*USER[[:space:]]+[^[:space:]]' "$df" && df_ok="true"
 	check_criterion "Dockerfile has no apt-get or apk add and has a USER line" "$df_ok" && ((score += 1))
 
 	Q15_SCORE=$score
