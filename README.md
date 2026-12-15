@@ -15,7 +15,10 @@ run against a dedicated multi-node minikube cluster.
 Run `./cks-dojo.sh` without arguments to open an interactive menu: start an
 exam, score an exam, or reset the cluster. Option 1 asks for the mode
 (practice or strict), runs the setup, and opens the exam in your default
-browser. The steps below do the same from the command line.
+browser. The steps below do the same from the command line. Option 3 deletes
+the `cks-dojo` minikube profile and discards an active exam session. It does
+not ask for an exam: the next start creates the cluster again and runs the
+setup of the exam you choose.
 
 There are four exams with different questions: `1` (CKS Simulation 1), `2`
 (CKS Simulation 2), `3` (CKS Simulation 3) and `4` (CKS Simulation 4). Exam 4

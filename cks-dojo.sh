@@ -376,20 +376,61 @@ score_exam() {
 	pause
 }
 
+# Deletes the cluster only. The next "Start a test exam" creates it again and
+# runs the setup. An active session is discarded, because a resume runs no
+# setup and would find an empty cluster.
 reset_cluster() {
-	local profile
-	select_exam "Reset the cluster" || return 0
-	action_heading "Reset the cluster"
-	profile="$(source "$REPO_ROOT/exams/cks-simulation${SELECTED_NUM}/exam.conf" && echo "$MINIKUBE_PROFILE")"
-	echo -e "${YELLOW}This deletes minikube profile '$profile' with all cluster state,${NC}"
-	echo -e "${YELLOW}creates it again, and runs setup --reset. It takes several minutes.${NC}\n"
-	if confirm "Reset the cluster?"; then
-		run_action "$SELECTED_NUM" recreate --yes
+	local session="$REPO_ROOT/exam/.session/session.json" confs profile
+	local state="none" rest="" num mode minutes
+	print_logo
+	echo -e "${BOLD}Reset the cluster${NC}\n"
+
+	if [ -f "$session" ]; then
+		build_ui || {
+			pause
+			return 0
+		}
+		state=""
+		read -r state rest < <("$REPO_ROOT/bin/cks-dojo-ui" status --repo-root "$REPO_ROOT") || true
+	fi
+	case "$state" in
+	none | ended | unreadable) ;;
+	locked)
+		echo -e "${RED}An exam session is running in another terminal (PID $rest). Stop it there with Ctrl-C first.${NC}"
 		pause
-	else
+		return 0
+		;;
+	active)
+		read -r num mode minutes <<<"$rest"
+		echo -e "${YELLOW}Found a $mode session of exam $num with $minutes minute(s) left. The reset discards it.${NC}\n"
+		;;
+	*)
+		echo -e "${RED}Error: could not read the session status.${NC}"
+		pause
+		return 0
+		;;
+	esac
+
+	# All exams share one minikube profile.
+	confs=("$REPO_ROOT"/exams/cks-simulation*/exam.conf)
+	profile="$(source "${confs[0]}" && echo "$MINIKUBE_PROFILE")" || {
+		echo -e "${RED}Error: no exam found under exams/.${NC}"
+		pause
+		return 0
+	}
+	echo -e "${YELLOW}This deletes minikube profile '$profile' with all cluster state.${NC}"
+	echo -e "The next \"Start a test exam\" creates the cluster again and runs the setup.\n"
+	if ! confirm "Reset the cluster?"; then
 		echo -e "\nReset cancelled."
 		sleep 1
+		return 0
 	fi
+	run_command minikube delete -p "$profile"
+	if [ "$ACTION_RC" -eq 0 ]; then
+		[ "$state" != active ] || rm -f "$session"
+		echo -e "\nThe cluster is deleted."
+	fi
+	pause
 }
 
 tui() {
