@@ -1,0 +1,17 @@
+
+[1;33mQuestion 1 | Audit Logging (8 points)[0m
+  [0;32m[PASS][0m Local file exists
+  [0;31m[FAIL][0m Policy on node
+  [0;32m[PASS][0m Flag set
+  Question 1 score: 3 / 8
+
+[1;33mQuestion 2 | NetworkPolicy Default Deny (10 points)[0m
+  [0;32m[PASS][0m Deny policy exists
+  Question 2 score: 10 / 10
+
+[1;33mQuestion 3 | RBAC | Least Privilege (4 points)[0m
+  [0;31m[FAIL][0m Role is narrow
+  Question 3 score: 0 / 4
+
+====================================
+TOTAL: 13 / 22 -- PASS (threshold: 12)
